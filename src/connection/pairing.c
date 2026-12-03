@@ -171,7 +171,7 @@ bool pairing_pick_dongle_and_pair(void) {
     }
     for(int i = 0; i < members; ++i) {
         struct pairing_discovery* dg = &discovered_dongles[i];
-        if(dg->dongle_hwid != 0 && (dg->flags & ESB_DONGLE_FLAG_ACCEPTS_NEW_TRACKERS) > 0) {
+        if(dg->dongle_hwid != 0 && (dg->flags & ESB_DONGLE_FLAG_ACCEPTS_NEW_TRACKERS) > 0 && dg->rssi <= ESB_RSSI_PAIRING_SIGNAL_STRENGTH) {
             LOG_INF("Trying to pair to %012llX...", dg->dongle_hwid);
             current_pairing_dongle = *dg;
             esb_set_tracker_state(PAIRING_PICK_DONGLE);

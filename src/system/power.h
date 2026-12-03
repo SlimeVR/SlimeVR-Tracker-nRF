@@ -35,4 +35,16 @@ void sys_request_system_dfu_serial(bool immediate);
 
 bool vin_read(void);
 
+enum power_state_request {
+	POWER_REQUEST_CLEAR = -1,
+	POWER_REQUEST_NORMAL = 0,
+	POWER_REQUEST_WOM = 1,
+	POWER_REQUEST_WOM_FORCE = 2,
+	POWER_REQUEST_OFF = 3,
+	POWER_REQUEST_REBOOT = 4,
+	POWER_REQUEST_OFF_SILENT = 5,
+	POWER_REQUEST_UF2 = 6,
+	POWER_REQUEST_UF2_SERIAL = 7
+};
+
 #endif

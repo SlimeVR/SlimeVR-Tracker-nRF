@@ -61,6 +61,9 @@
 #define ESB_STATUS_NO_SLOTS 201
 #define ESB_STATUS_NOT_ACCEPTING 202
 #define ESB_STATUS_NOT_PAIRED 203
+#define ESB_STATUS_WEAK_SIGNAL 204
+
+#define ESB_RSSI_PAIRING_SIGNAL_STRENGTH 60
 
 #define ESB_EMPTY_PAYLOAD(_pipe, _length) \
 	{                                     \
