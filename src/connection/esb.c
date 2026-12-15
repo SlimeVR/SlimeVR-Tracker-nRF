@@ -80,11 +80,11 @@ int64_t last_tx_success = 0;
 int64_t last_tx_fail = 0;
 uint8_t last_packet_sequence = 0;
 uint8_t rcv_last_packet_number = 0;
-uint8_t rcv_packets_lost = 0;
-uint8_t rcv_packets_repeats = 0;
-uint8_t packets_sent;
-uint8_t packets_received;
-uint8_t packets_failed;
+uint16_t rcv_packets_lost = 0;
+uint16_t rcv_packets_repeats = 0;
+uint16_t packets_sent;
+uint16_t packets_received;
+uint16_t packets_failed;
 uint32_t packets_rssi;
 uint64_t last_received_packet = 0;
 
@@ -531,8 +531,11 @@ void connect_to_dongle() {
 	// TODO : Frequency hopping
 	clocks_allow_stopping(false);
 	clocks_start();
-	if(esb_initialize(true, false) != 0)
+	if(esb_initialize(true, false) != 0) {
+		LOG_ERR("Can't start ESB when connecting to dongle, retrying dongle search...");
+		esb_set_tracker_state(FIND_DONGLE);
 		return;
+	}
 	uint64_t start = k_uptime_get();
 	while(esb_get_tracker_state() == DONGLE_CONNECT && start + 1000 > k_uptime_get()) {
 		populate_connect_payload();
@@ -585,7 +588,7 @@ static void esb_thread(void)
 #if CONFIG_BTF_DUT
 		if(esb_tracker_state != CONNECTED) {
 			k_msleep(5000);
-			esb_set_channel(50);
+			esb_set_channel(54);
 			esb_initialize(true, false);
 			esb_skip_tdma = true;
 			esb_set_tracker_state(CONNECTED);
