@@ -124,6 +124,16 @@ static void print_board(void)
 	printk("\nBoard: " CONFIG_BOARD "\n");
 	printk("SOC: " CONFIG_SOC "\n");
 	printk("Target: " CONFIG_BOARD_TARGET "\n");
+
+#if ADAFRUIT_BOOTLOADER
+	// TODO: if anything else uses TIMER2, this needs to be stored at boot
+	uint32_t bootloader_version = NRF_TIMER2->CC[0];
+	printk("\nBootloader: UF2 Bootloader %d.%d.%d\n", (bootloader_version >> 16) & 255, (bootloader_version >> 8) & 255, bootloader_version & 255);
+#elif NRF5_BOOTLOADER
+	printk("\nBootloader: NRF5 Bootloader\n");
+#else
+	printk("\nBootloader: None\n");
+#endif
 }
 
 static void print_sensor(void)
