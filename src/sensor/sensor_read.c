@@ -4,6 +4,9 @@ void process_imu_packets(sensor_dev_t *sensor_dev, uint16_t *packets, uint8_t *r
 {
 
     uint16_t total_packets = *packets;
+    int local_a_count = *a_count;
+    int local_g_count = *g_count;
+    int local_processed_packets = *processed_packets;
     uint16_t max_possible_packets = 1024 / 12;
     if (total_packets > max_possible_packets)
     {
@@ -31,6 +34,11 @@ void process_imu_packets(sensor_dev_t *sensor_dev, uint16_t *packets, uint8_t *r
             float gz = raw_g[2];
             float g[] = {gx, gy, gz};
 
+            sensor_dev->sensor_fusion->update_gyro(g, sensor_dev->gyro_actual_time);
+
+            local_g_count++;
+            *g_count = local_g_count;
+
             if (attrs & DATA_VALID_ACCEL)
             {
 
@@ -45,15 +53,18 @@ void process_imu_packets(sensor_dev_t *sensor_dev, uint16_t *packets, uint8_t *r
 
                 for (int k = 0; k < 3; k++)
                     a_sum[k] += a[k];
-                a_count++;
+
+                local_a_count++;
+                *a_count = local_a_count;
             }
         }
         if (attrs & DATA_VALID_MAG)
         {
-            mag_read = true;
+            *mag_read = true;
         }
 
-        processed_packets++;
+        local_processed_packets++;
+        *processed_packets = local_processed_packets;
     }
 }
 

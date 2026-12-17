@@ -47,7 +47,7 @@ static bool allow_packet_bundling = false; // Can only be used with new server a
 static bool motion_acked = false;
 static enum esb_prtocol_version_t server_protocol = P_VERSION_LEGACY;
 
-LOG_MODULE_REGISTER(connection, LOG_LEVEL_DBG);
+LOG_MODULE_REGISTER(connection, LOG_LEVEL_INF);
 
 struct k_msgq send_packets;
 K_MSGQ_DEFINE(send_packets, sizeof(struct packet_t), 10, 1);

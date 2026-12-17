@@ -11,8 +11,9 @@
 #include "sensors.h"
 
 #include "sensor.h"
+#include "sensor_read.h"
 
-LOG_MODULE_REGISTER(sensor_event, LOG_LEVEL_DBG);
+LOG_MODULE_REGISTER(sensor_event, LOG_LEVEL_INF);
 
 #define SPI_OP SPI_MODE_CPOL | SPI_MODE_CPHA | SPI_WORD_SET(8)
 
@@ -261,24 +262,24 @@ void sensor_retained_read(sensor_dev_t *sensor_dev) // TODO: move some of this t
 {
     if (CONFIG_1_SETTINGS_READ(CONFIG_1_SENSOR_USE_6_SIDE_CALIBRATION))
     {
-        LOG_INF("Accelerometer matrix:");
+        LOG_DBG("Accelerometer matrix:");
         for (int i = 0; i < 3; i++)
-            LOG_INF("%.5f %.5f %.5f %.5f", (double)retained->accBAinv[0][i], (double)retained->accBAinv[1][i], (double)retained->accBAinv[2][i], (double)retained->accBAinv[3][i]);
+            LOG_DBG("%.5f %.5f %.5f %.5f", (double)retained->accBAinv[0][i], (double)retained->accBAinv[1][i], (double)retained->accBAinv[2][i], (double)retained->accBAinv[3][i]);
     }
     else
     {
-        LOG_INF("Accelerometer bias: %.5f %.5f %.5f", (double)retained->accelBias[0], (double)retained->accelBias[1], (double)retained->accelBias[2]);
+        LOG_DBG("Accelerometer bias: %.5f %.5f %.5f", (double)retained->accelBias[0], (double)retained->accelBias[1], (double)retained->accelBias[2]);
     }
-    LOG_INF("Gyroscope bias: %.5f %.5f %.5f", (double)retained->gyroBias[0], (double)retained->gyroBias[1], (double)retained->gyroBias[2]);
+    LOG_DBG("Gyroscope bias: %.5f %.5f %.5f", (double)retained->gyroBias[0], (double)retained->gyroBias[1], (double)retained->gyroBias[2]);
     if (sensor_dev->mag_available && sensor_dev->mag_enabled)
     {
-        //		LOG_INF("Magnetometer bridge offset: %.5f %.5f %.5f", (double)retained->magBias[0], (double)retained->magBias[1], (double)retained->magBias[2]);
-        LOG_INF("Magnetometer matrix:");
+        //		LOG_DBG("Magnetometer bridge offset: %.5f %.5f %.5f", (double)retained->magBias[0], (double)retained->magBias[1], (double)retained->magBias[2]);
+        LOG_DBG("Magnetometer matrix:");
         for (int i = 0; i < 3; i++)
-            LOG_INF("%.5f %.5f %.5f %.5f", (double)retained->magBAinv[0][i], (double)retained->magBAinv[1][i], (double)retained->magBAinv[2][i], (double)retained->magBAinv[3][i]);
+            LOG_DBG("%.5f %.5f %.5f %.5f", (double)retained->magBAinv[0][i], (double)retained->magBAinv[1][i], (double)retained->magBAinv[2][i], (double)retained->magBAinv[3][i]);
     }
     if (retained->fusion_id)
-        LOG_INF("Fusion data recovered");
+        LOG_DBG("Fusion data recovered");
 }
 
 void sensor_retained_write(sensor_dev_t *sensor_dev) // TODO: move to sys?
@@ -546,7 +547,7 @@ static int sensor_scan()
 
     // sensor_scan_read();
     int imu_id = -1;
-
+    int detected_imus = 0;
     for (int i = 0; i < IMU_COUNT; i++)
     {
         sensor_dev_t *sensor_dev = &connected_sensors[i];
@@ -569,6 +570,7 @@ static int sensor_scan()
             imu_ids[i] = err;
             connected_sensors[i].sensor_imu = sensor_imus[imu_ids[i]];
             LOG_INF("Imu ID: %d, Count %d", imu_ids[i], i);
+            ++detected_imus;
         }
         else
         {
@@ -585,6 +587,7 @@ static int sensor_scan()
         connected_sensors[i].sensor_init = true;
         set_status(SYS_STATUS_SENSOR_ERROR, false);
     }
+    LOG_INF("Detected sensors: %d", detected_imus);
     sensor_loop_set_state(SENSOR_LOOP_INITIALIZING_IMU);
     return 0;
 }
@@ -594,6 +597,7 @@ static int sensors_init()
     int err;
     for (int i = 0; i < IMU_COUNT; i++)
     {
+        connected_sensors[i].main_ok = false;
         if (connected_sensors[i].sensor_imu_id != -1)
         {
             sensor_dev_t *sensor_dev = &connected_sensors[i];
@@ -631,7 +635,8 @@ static int read_imus()
 
         for (int i = 0; i < IMU_COUNT; i++)
         {
-            if (!connected_sensors[i].main_ok)
+            LOG_DBG("Imu type: %d, Main Ok : %u, sensor init %u, Current sensor %d", connected_sensors[i].sensor_imu_id, !connected_sensors[i].main_ok, !connected_sensors[i].sensor_init, connected_sensors[i].sensor_position);
+            if (!connected_sensors[i].main_ok || !connected_sensors[i].sensor_init)
             {
                 continue;
             }
@@ -699,8 +704,7 @@ static int read_imus()
             float a_sum[3] = {0};
             int a_count = 0;
             int processed_packets = 0;
-
-            process_imu_packets(connected_sensors[i], &packets, raw_data, raw_m, &g_count, &a_count, a_sum, &processed_packets, &mag_read);
+            process_imu_packets(&connected_sensors[i], &packets, raw_data, raw_m, &g_count, &a_count, a_sum, &processed_packets, &mag_read);
 
             // If sensors have asymmetric packets in FIFO, timesteps will not match packet count
             int processed_timesteps = MAX(g_count, a_count);
@@ -745,10 +749,13 @@ static int read_imus()
             if ((packets != 0 || k_uptime_get() > 100) && processed_packets == 0)
             {
                 if (packets)
+                {
                     LOG_WRN("No packets processed");
+                    LOG_WRN("processed packets %d", processed_packets);
+                }
                 else
                     LOG_WRN("No packets in buffer");
-                if (++connected_sensors[i].packet_errors == 10)
+                if (connected_sensors[i].packet_errors == 10)
                 {
                     LOG_ERR("Packet error threshold exceeded");
                     set_status(SYS_STATUS_SENSOR_ERROR, true);
@@ -762,6 +769,10 @@ static int read_imus()
             else if (processed_packets == packets && packets > 0)
             {
                 connected_sensors[i].packet_errors = 0;
+            }
+            else
+            {
+                ++connected_sensors[i].packet_errors;
             }
 
             // Also check if expected number of timesteps when using FIFO threshold, if FIFO threshold is being used

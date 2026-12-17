@@ -32,7 +32,7 @@ static uint8_t ext_addr = 0;
 static uint8_t ext_reg = 0;
 static const sensor_mag_t *ext_mag = NULL;
 
-LOG_MODULE_REGISTER(ICM45686, LOG_LEVEL_DBG);
+LOG_MODULE_REGISTER(ICM45686, LOG_LEVEL_INF);
 
 int icm45_init(float clock_rate, float accel_time, float gyro_time, float *accel_actual_time, float *gyro_actual_time)
 {

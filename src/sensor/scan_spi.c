@@ -65,7 +65,7 @@ int sensor_scan_spi(struct spi_dt_spec *bus, uint8_t *spi_dev_reg, int dev_addr_
 					if (id == dev_id[id_ind + l])
 					{
 						*spi_dev_reg = reg;
-						LOG_INF("Valid device found using register: 0x%02X (value: 0x%02X)", reg, id);
+						LOG_DBG("Valid device found using register: 0x%02X (value: 0x%02X)", reg, id);
 						return dev_ids[fnd_id + l];
 					}
 				}

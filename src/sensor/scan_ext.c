@@ -28,7 +28,7 @@
 #define SCAN_ADDR_START 8
 #define SCAN_ADDR_STOP 119
 
-LOG_MODULE_REGISTER(sensor_scan_ext, LOG_LEVEL_DBG);
+LOG_MODULE_REGISTER(sensor_scan_ext, LOG_LEVEL_INF);
 
 int sensor_scan_ext(const sensor_ext_ssi_t *ext_ssi, uint16_t *ext_dev_addr, uint8_t *ext_dev_reg, int dev_addr_count, const uint8_t dev_addr[], const uint8_t dev_reg[], const uint8_t dev_id[], const int dev_ids[])
 {
