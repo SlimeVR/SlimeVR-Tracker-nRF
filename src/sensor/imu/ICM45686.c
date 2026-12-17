@@ -591,7 +591,8 @@ uint16_t icm45_data_read(uint8_t *data, uint16_t len)
 		const uint16_t limit = len / PACKET_SIZE;
 		if (packets > limit)
 		{
-			LOG_WRN("FIFO read buffer limit reached, %d packets dropped", packets - limit);
+			// TODO: Change this back and fix the bug
+			LOG_DBG("FIFO read buffer limit reached, %d packets dropped", packets - limit);
 			packets = limit;
 		}
 

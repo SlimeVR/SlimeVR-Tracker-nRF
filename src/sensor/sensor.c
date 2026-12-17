@@ -411,15 +411,15 @@ int sensor_init(sensor_dev_t *sensor_dev)
     if (CONFIG_1_SETTINGS_READ(CONFIG_1_USE_SENSOR_CLOCK))
         set_sensor_clock(true, 32768, &clock_actual_rate); // enable the clock source for IMU if present
     if (clock_actual_rate != 0)
-        LOG_INF("Sensor clock rate: %.2fHz", (double)clock_actual_rate);
+        LOG_DBG("Sensor clock rate: %.2fHz", (double)clock_actual_rate);
 
     // set FS/range
     float accel_range = CONFIG_2_SETTINGS_READ(CONFIG_2_SENSOR_ACCEL_FS);
     float gyro_range = CONFIG_2_SETTINGS_READ(CONFIG_2_SENSOR_GYRO_FS);
     float accel_actual_range, gyro_actual_range;
     sensor_dev->sensor_imu->update_fs(accel_range, gyro_range, &accel_actual_range, &gyro_actual_range);
-    LOG_INF("Accelerometer range: %.2fg", (double)accel_actual_range);
-    LOG_INF("Gyroscope range: %.2fdps", (double)gyro_actual_range);
+    LOG_DBG("Accelerometer range: %.2fg", (double)accel_actual_range);
+    LOG_DBG("Gyroscope range: %.2fdps", (double)gyro_actual_range);
 
     // get mag enable from config
     sensor_dev->mag_enabled = CONFIG_1_SETTINGS_READ(CONFIG_1_SENSOR_USE_MAG);
@@ -431,10 +431,10 @@ int sensor_init(sensor_dev_t *sensor_dev)
     err = sensor_dev->sensor_imu->init(clock_actual_rate, accel_initial_time, gyro_initial_time, &sensor_dev->accel_actual_time, &sensor_dev->gyro_actual_time);
     sensor_dev->sensor_actual_time = MIN(sensor_dev->accel_actual_time, sensor_dev->gyro_actual_time);
 #if SENSOR_IMU_SPI_EXISTS || MULTIPLE_SENSORS
-    LOG_INF("Requested SPI frequency: %.2fMHz", (double)sensor_dev->sensor_imu_dev->config.frequency / 1000000.0);
+    LOG_DBG("Requested SPI frequency: %.2fMHz", (double)sensor_dev->sensor_imu_dev->config.frequency / 1000000.0);
 #endif
-    LOG_INF("Accelerometer initial rate: %.2fHz", 1.0 / (double)sensor_dev->accel_actual_time);
-    LOG_INF("Gyrometer initial rate: %.2fHz", 1.0 / (double)sensor_dev->gyro_actual_time);
+    LOG_DBG("Accelerometer initial rate: %.2fHz", 1.0 / (double)sensor_dev->accel_actual_time);
+    LOG_DBG("Gyrometer initial rate: %.2fHz", 1.0 / (double)sensor_dev->gyro_actual_time);
     if (err < 0)
         return err;
     // 55-66ms to wait, get chip ids, and setup icm (50ms spent waiting for accel and gyro to start)
@@ -750,8 +750,7 @@ static int read_imus()
             {
                 if (packets)
                 {
-                    LOG_WRN("No packets processed");
-                    LOG_WRN("processed packets %d", processed_packets);
+                    // LOG_WRN("No packets processed");
                 }
                 else
                     LOG_WRN("No packets in buffer");
@@ -777,7 +776,7 @@ static int read_imus()
 
             // Also check if expected number of timesteps when using FIFO threshold, if FIFO threshold is being used
             if (last_sensor_fifo_threshold && processed_timesteps && processed_timesteps != last_sensor_fifo_threshold)
-                LOG_WRN("Expected %d timestep%s, got %d", last_sensor_fifo_threshold, last_sensor_fifo_threshold == 1 ? "" : "s", processed_timesteps);
+                LOG_DBG("Expected %d timestep%s, got %d", last_sensor_fifo_threshold, last_sensor_fifo_threshold == 1 ? "" : "s", processed_timesteps);
 
             // Update fusion gyro sanity? // TODO: use to detect drift and correct or suspend tracking
             //			sensor_fusion->update_gyro_sanity(g, m);

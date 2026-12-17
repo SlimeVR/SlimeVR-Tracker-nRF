@@ -346,7 +346,7 @@ static int sys_button_init(void)
 	// Not clearing RESETREAS here
 	// Button is considered to be "held from init" if it was pressed during start and the wakeup reason appears to be from button press
 #ifdef NRF_RESET
-	bool reset_vbus_reset = NRF_RESET->RESETREAS & RESET_RESETREAS_RESETPIN_Msk;
+	bool reset_off_reset = NRF_RESET->RESETREAS & RESET_RESETREAS_RESETPIN_Msk;
 #else
 	bool reset_off_reset = NRF_POWER->RESETREAS & POWER_RESETREAS_OFF_Msk;
 #endif

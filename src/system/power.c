@@ -35,6 +35,7 @@
 #include <zephyr/sys/poweroff.h>
 #include <zephyr/sys/reboot.h>
 #include <hal/nrf_gpio.h>
+#include <hal/nrf_power.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
 
@@ -78,7 +79,7 @@ static void sys_system_reboot(void);
 static int sys_power_state_request(enum power_state_request id);
 
 static void disable_DFU_thread(void);
-K_THREAD_DEFINE(disable_DFU_thread_id, 256, disable_DFU_thread, NULL, NULL, NULL, DISABLE_DFU_THREAD_PRIORITY, 0, 100); // disable DFU if the system is running correctly
+K_THREAD_DEFINE(disable_DFU_thread_id, 512, disable_DFU_thread, NULL, NULL, NULL, DISABLE_DFU_THREAD_PRIORITY, 0, 100); // disable DFU if the system is running correctly
 
 static void power_thread(void);
 // TODO: Fix power thread
@@ -330,7 +331,8 @@ void sys_request_system_dfu_uf2(bool immediate)
 {
 	if (immediate)
 	{
-		NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
+		nrf_power_gpregret_set(NRF_POWER, 0, 0x57); // DFU_MAGIC_SERIAL_ONLY_RESET
+		// NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
 		sys_system_reboot();
 		return;
 	}
@@ -341,7 +343,8 @@ void sys_request_system_dfu_serial(bool immediate)
 {
 	if (immediate)
 	{
-		NRF_POWER->GPREGRET = 0x4e; // DFU_MAGIC_SERIAL_ONLY_RESET
+		nrf_power_gpregret_set(NRF_POWER, 0, 0x4e); // DFU_MAGIC_SERIAL_ONLY_RESET
+		// NRF_POWER->GPREGRET = 0x4e; // DFU_MAGIC_SERIAL_ONLY_RESET
 		sys_system_reboot();
 		return;
 	}
@@ -581,11 +584,13 @@ static void power_thread(void)
 			sys_system_off(true);
 			break;
 		case POWER_REQUEST_UF2:
-			NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
+			nrf_power_gpregret_set(NRF_POWER, 0, 0x57); // DFU_MAGIC_UF2_RESET
+			// NRF_POWER->GPREGRET = 0x57;					// DFU_MAGIC_UF2_RESET
 			sys_system_reboot();
 			break;
 		case POWER_REQUEST_UF2_SERIAL:
-			NRF_POWER->GPREGRET = 0x4e; // DFU_MAGIC_SERIAL_ONLY_RESET
+			nrf_power_gpregret_set(NRF_POWER, 0, 0x4e); // DFU_MAGIC_SERIAL_ONLY_RESET
+			// NRF_POWER->GPREGRET = 0x4e;					// DFU_MAGIC_SERIAL_ONLY_RESET
 			sys_system_reboot();
 			break;
 		default:

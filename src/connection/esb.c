@@ -69,7 +69,7 @@ static bool esb_tx = false;
 static bool esb_advertise = false;
 static uint8_t esb_channel = ESB_PRIMARY_ADVERTISEMENT_CHANNEL;
 static bool dongle_found = false;
-static enum esb_tracker_state esb_tracker_state = NOT_PAIRED;
+static enum esb_tracker_state_t esb_tracker_state = NOT_PAIRED;
 static uint32_t esb_tracker_state_last_change = 0;
 static const uint8_t ESB_ALLOWED_CHANNEL_BUNDLES[] = {ESB_CHANNELS};
 static uint8_t currentChannelBundle = 0;
@@ -280,7 +280,9 @@ void event_handler(struct esb_evt const *event)
 				default:
 					LOG_WRN("Unknown control packet %d received", rx_payload.data[2]);
 				}
-			} else if(rx_payload.pipe == 1 && packet_id > 7) {
+			}
+			else if (rx_payload.pipe == 1 && packet_id > 7)
+			{
 				connection_packet_received(rx_payload.data, rx_payload.length);
 			}
 			else if (rx_payload.pipe == 1 && packet_id > 7)
@@ -333,9 +335,9 @@ int esb_initialize(bool tx, bool advertise)
 {
 	if (esb_initialized)
 	{
-		if (tx == esb_tx && advertize == esb_advertize)
+		if (tx == esb_tx && advertise == esb_advertise)
 		{
-			if (advertize)
+			if (advertise)
 				return 0; // Don't switch channel in advertize mode
 			uint32_t current_channel = 0;
 			esb_get_rf_channel(&current_channel);
@@ -555,8 +557,9 @@ bool find_dongle()
 	LOG_INF("Searching for our dongle %012llX...", (*(uint64_t *)&retained->paired_addr[0] >> 16) & 0xFFFFFFFFFFFF);
 	clocks_allow_stopping(false);
 	clocks_start();
-	if(esb_initialize(false, true) != 0)
+	if (esb_initialize(false, true) != 0)
 		return false;
+	esb_start_rx();
 	uint64_t start = k_uptime_get();
 	while (!dongle_found && start + ESB_SEARCH_TIMEOUT > k_uptime_get())
 	{
@@ -586,7 +589,8 @@ void connect_to_dongle()
 	// TODO : Frequency hopping
 	clocks_allow_stopping(false);
 	clocks_start();
-	if(esb_initialize(true, false) != 0) {
+	if (esb_initialize(true, false) != 0)
+	{
 		LOG_ERR("Can't start ESB when connecting to dongle, retrying dongle search...");
 		esb_set_tracker_state(FIND_DONGLE);
 		return;
