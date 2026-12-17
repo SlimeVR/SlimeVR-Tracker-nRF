@@ -1,6 +1,8 @@
 #ifndef SLIMENRF_SYSTEM_LED
 #define SLIMENRF_SYSTEM_LED
 
+#include "zephyr/toolchain.h"
+
 /*
 LED priorities (0 is highest)
 0: critical status

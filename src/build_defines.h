@@ -34,9 +34,9 @@
 #define FW_VERSION_MINOR APP_VERSION_MINOR
 #define FW_VERSION_PATCH APP_PATCHLEVEL
 
-static uint8_t get_server_constant_imu_id(int id) __attribute__((unused));
-static uint8_t get_server_constant_mag_id(int id) __attribute__((unused));
-static uint8_t get_server_constant_tracker_status(int status) __attribute__((unused));
+static uint8_t get_server_constant_imu_id(int id) __unused;
+static uint8_t get_server_constant_mag_id(int id) __unused;
+static uint8_t get_server_constant_tracker_status(int status) __unused;
 
 // constants from server, should include BoardType, MCUType, IMUType, MagType (not yet)
 // https://github.com/SlimeVR/SlimeVR-Server/blob/main/server/core/src/main/java/dev/slimevr/tracking/trackers/udp/FirmwareConstants.kt
@@ -59,6 +59,7 @@ static uint8_t get_server_constant_tracker_status(int status) __attribute__((unu
 #define SVR_IMU_ICM45686 16
 #define SVR_IMU_ICM45605 17
 #define SVR_IMU_ADC_RESISTANCE 18
+#define SVR_IMU_ISM330BX 20
 #define SVR_IMU_DEV_RESERVED 250
 
 #define SVR_BOARD_UNKNOWN 0
@@ -190,7 +191,7 @@ static uint8_t get_server_constant_imu_id(int id)
 	case IMU_LSM6DSV:
 		return SVR_IMU_LSM6DSV;
 	case IMU_ISM330BX:
-		return SVR_IMU_LSM6DSV; // not really
+		return SVR_IMU_ISM330BX;
 	default:
 		return SVR_IMU_UNKNOWN;
 	}

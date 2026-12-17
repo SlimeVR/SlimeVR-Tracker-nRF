@@ -171,10 +171,11 @@ static bool ram_retention_valid = false;
 
 static int sys_retained_init(void)
 {
+	// Not clearing RESETREAS here
 #ifdef NRF_RESET
-	bool reset_pin_reset = NRF_RESET->RESETREAS & 0x01;
+	bool reset_pin_reset = NRF_RESET->RESETREAS & RESET_RESETREAS_RESETPIN_Msk;
 #else
-	bool reset_pin_reset = NRF_POWER->RESETREAS & 0x01;
+	bool reset_pin_reset = NRF_POWER->RESETREAS & POWER_RESETREAS_RESETPIN_Msk;
 #endif
 	// on most nrf, reset by pin reset will clear retained
 	if (!reset_pin_reset) // if reset reason is not by pin reset, system automatically trusts retained state
@@ -185,14 +186,14 @@ static int sys_retained_init(void)
 		LOG_WRN("Invalidated RAM");
 		sys_nvs_init();
 		// read from nvs to retained
-		sys_read(PAIRED_ID, &retained->paired_addr, sizeof(retained->paired_addr));
-		sys_read(MAIN_SENSOR_DATA_ID, &retained->sensor_data, sizeof(retained->sensor_data));
-		sys_read(MAIN_ACCEL_BIAS_ID, &retained->accelBias, sizeof(retained->accelBias));
-		sys_read(MAIN_GYRO_BIAS_ID, &retained->gyroBias, sizeof(retained->gyroBias));
-		sys_read(MAIN_MAG_BIAS_ID, &retained->magBAinv, sizeof(retained->magBAinv));
-		sys_read(MAIN_ACC_6_BIAS_ID, &retained->accBAinv, sizeof(retained->accBAinv));
-		sys_read(BATT_STATS_CURVE_ID, &retained->battery_pptt_curve, sizeof(retained->battery_pptt_curve));
-		sys_read(SETTINGS_ID, &retained->settings, sizeof(retained->settings));
+		sys_read(PAIRED_ID, retained->paired_addr, sizeof(retained->paired_addr));
+		sys_read(MAIN_SENSOR_DATA_ID, retained->sensor_data, sizeof(retained->sensor_data));
+		sys_read(MAIN_ACCEL_BIAS_ID, retained->accelBias, sizeof(retained->accelBias));
+		sys_read(MAIN_GYRO_BIAS_ID, retained->gyroBias, sizeof(retained->gyroBias));
+		sys_read(MAIN_MAG_BIAS_ID, retained->magBAinv, sizeof(retained->magBAinv));
+		sys_read(MAIN_ACC_6_BIAS_ID, retained->accBAinv, sizeof(retained->accBAinv));
+		sys_read(BATT_STATS_CURVE_ID, retained->battery_pptt_curve, sizeof(retained->battery_pptt_curve));
+		sys_read(SETTINGS_ID, retained->settings, sizeof(retained->settings));
 		// restore default settings
 		/* okay to run here, as the only time defaults can change is on newer firmware
 		 * if retain is cleared, defaults are also restored on top of settings stored in nvs (if not overridden by user)
@@ -322,7 +323,7 @@ int set_sensor_clock(bool enable, float rate, float *actual_rate)
 static const struct gpio_dt_spec button0 = GPIO_DT_SPEC_GET(DT_ALIAS(sw0), gpios);
 static int64_t press_time = 0;
 static int64_t last_press_duration = 0;
-bool button_held_from_init;
+bool button_held_from_init = false;
 
 static void button_interrupt_handler(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
 {
@@ -343,16 +344,17 @@ static struct gpio_callback button_cb_data;
 static int sys_button_init(void)
 {
 	// Not clearing RESETREAS here
+	// Button is considered to be "held from init" if it was pressed during start and the wakeup reason appears to be from button press
 #ifdef NRF_RESET
 	bool reset_vbus_reset = NRF_RESET->RESETREAS & RESET_RESETREAS_RESETPIN_Msk;
 #else
-	bool reset_vbus_reset = NRF_POWER->RESETREAS & POWER_RESETREAS_VBUS_Msk;
+	bool reset_off_reset = NRF_POWER->RESETREAS & POWER_RESETREAS_OFF_Msk;
 #endif
 	gpio_pin_configure_dt(&button0, GPIO_INPUT);
 	gpio_pin_interrupt_configure_dt(&button0, GPIO_INT_EDGE_BOTH);
 	gpio_init_callback(&button_cb_data, button_interrupt_handler, BIT(button0.pin));
 	gpio_add_callback(button0.port, &button_cb_data);
-	if (!reset_vbus_reset)
+	if (reset_off_reset)
 		button_held_from_init = gpio_pin_get_dt(&button0);
 	return 0;
 }
@@ -543,8 +545,7 @@ void sys_reset_mode(uint8_t mode)
 	case 4: // Reset mode DFU
 		LOG_INF("DFU requested");
 #if ADAFRUIT_BOOTLOADER
-		NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
-		sys_request_system_reboot(false);
+		sys_request_system_dfu_uf2(false);
 #endif
 #if NRF5_BOOTLOADER
 		gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);

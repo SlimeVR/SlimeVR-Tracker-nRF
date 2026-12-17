@@ -215,6 +215,7 @@ sensor_data_attrs_t lsm_data_process(uint16_t index, uint8_t *data, float a[3], 
 		{
 			g[i] = (int16_t)((((uint16_t)data[index + 2 + (i * 2)]) << 8) | data[index + 1 + (i * 2)]);
 			g[i] *= gyro_sensitivity;
+
 		}
 		return DATA_VALID_GYRO;
 	default:

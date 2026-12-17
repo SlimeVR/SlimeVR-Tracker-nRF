@@ -354,4 +354,7 @@ config GPIO_LV164
 	default y
 	depends on DT_HAS_VENDOR_LV164_GPIO_ENABLED
 
+config BTF_DUT
+    bool "Test mode for certification"
+
 source "Kconfig.zephyr"

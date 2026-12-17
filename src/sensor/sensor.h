@@ -217,4 +217,23 @@ void main_imu_resume(void);
 void main_imu_wakeup(void);
 void main_imu_restart(sensor_dev_t *sensor_dev);
 
+typedef struct sensor_imu {
+	int (*init)(float, float, float, float*, float*); // first float is clock_rate, nonzero means use CLKIN, return update time, return 0 if success, -1 if general error
+	void (*shutdown)(void);
+
+	void (*update_fs)(float, float, float*, float*); // return actual range
+	int (*update_odr)(float, float, float*, float*); // return actual update time, return 0 if success, 1 if odr is same, -1 if general error
+
+	uint16_t (*data_read)(uint8_t*, uint16_t);
+	sensor_data_attrs_t (*data_process)(uint16_t, uint8_t*, float[3], float[3], float[3]); // g, deg/s
+	void (*accel_read)(float[3]); // g
+	void (*gyro_read)(float[3]); // deg/s
+	int (*temp_read)(float*); // deg C, return 0 if success, -1 if error
+
+	uint8_t (*setup_DRDY)(uint16_t);
+	uint8_t (*setup_WOM)(void);
+
+	int (*ext_setup)(sensor_ext_mode_t, const sensor_mag_t *mag, uint8_t mag_addr); // mag used for autonomous mode
+} sensor_imu_t;
+
 #endif

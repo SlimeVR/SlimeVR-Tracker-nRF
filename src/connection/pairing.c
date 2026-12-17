@@ -279,6 +279,7 @@ void pairing_request_pair(void)
     LOG_INF("Pairing requested, looking for dongle");
 }
 
+
 void pairing_clear_pair(void)
 {
     memset(paired_addr, 0, sizeof(paired_addr));

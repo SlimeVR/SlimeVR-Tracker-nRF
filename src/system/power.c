@@ -75,7 +75,7 @@ static void sys_WOM(bool force);
 static void sys_system_off(bool silent);
 static void sys_system_reboot(void);
 
-static int sys_power_state_request(int id);
+static int sys_power_state_request(enum power_state_request id);
 
 static void disable_DFU_thread(void);
 K_THREAD_DEFINE(disable_DFU_thread_id, 256, disable_DFU_thread, NULL, NULL, NULL, DISABLE_DFU_THREAD_PRIORITY, 0, 100); // disable DFU if the system is running correctly
@@ -291,9 +291,9 @@ void sys_request_WOM(bool force, bool immediate)
 		return;
 	}
 	if (force)
-		sys_power_state_request(2);
+		sys_power_state_request(POWER_REQUEST_WOM_FORCE);
 	else
-		sys_power_state_request(1);
+		sys_power_state_request(POWER_REQUEST_WOM);
 }
 
 void sys_request_system_off(bool immediate)
@@ -303,7 +303,7 @@ void sys_request_system_off(bool immediate)
 		sys_system_off(false);
 		return;
 	}
-	sys_power_state_request(3);
+	sys_power_state_request(POWER_REQUEST_OFF);
 }
 
 void sys_request_system_reboot(bool immediate)
@@ -313,7 +313,7 @@ void sys_request_system_reboot(bool immediate)
 		sys_system_reboot();
 		return;
 	}
-	sys_power_state_request(4);
+	sys_power_state_request(POWER_REQUEST_REBOOT);
 }
 
 void sys_request_system_silent_off(bool immediate)
@@ -323,7 +323,29 @@ void sys_request_system_silent_off(bool immediate)
 		sys_system_off(true);
 		return;
 	}
-	sys_power_state_request(5);
+	sys_power_state_request(POWER_REQUEST_OFF_SILENT);
+}
+
+void sys_request_system_dfu_uf2(bool immediate)
+{
+	if (immediate)
+	{
+		NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
+		sys_system_reboot();
+		return;
+	}
+	sys_power_state_request(POWER_REQUEST_UF2);
+}
+
+void sys_request_system_dfu_serial(bool immediate)
+{
+	if (immediate)
+	{
+		NRF_POWER->GPREGRET = 0x4e; // DFU_MAGIC_SERIAL_ONLY_RESET
+		sys_system_reboot();
+		return;
+	}
+	sys_power_state_request(POWER_REQUEST_UF2_SERIAL);
 }
 
 static void sys_WOM(bool force) // TODO: if IMU interrupt does not exist what does the system do?
@@ -430,24 +452,25 @@ static void sys_system_reboot(void) // TODO: add timeout
 	sys_reboot(SYS_REBOOT_COLD);
 }
 
-static int sys_power_state_request(int id)
+// TODO : Not thread safe
+static int sys_power_state_request(enum power_state_request id)
 {
-	static int requested = 0;
+	static enum power_state_request requested = POWER_REQUEST_NORMAL;
 	switch (id)
 	{
-	case -1:
-		requested = 0;
-		return 0;
-	case 0:
+	case POWER_REQUEST_CLEAR:
+		requested = POWER_REQUEST_NORMAL;
+		return POWER_REQUEST_NORMAL;
+	case POWER_REQUEST_NORMAL:
 		return requested;
 	default:
-		if (requested != 0)
+		if (requested != POWER_REQUEST_NORMAL)
 		{
 			LOG_ERR("System is already entering a new power state");
-			return -1;
+			return POWER_REQUEST_CLEAR;
 		}
 		requested = id;
-		return 0;
+		return POWER_REQUEST_NORMAL;
 	}
 }
 
@@ -539,28 +562,36 @@ static void power_thread(void)
 		const struct device *const uart = DEVICE_DT_GET(DT_NODELABEL(uart0));
 		pm_device_action_run(uart, PM_DEVICE_ACTION_SUSPEND);
 #endif
-		int requested = sys_power_state_request(0);
+		int requested = sys_power_state_request(POWER_REQUEST_NORMAL);
 		switch (requested)
 		{
-		case 1:
+		case POWER_REQUEST_WOM:
 			sys_WOM(false);
 			break;
-		case 2:
+		case POWER_REQUEST_WOM_FORCE:
 			sys_WOM(true);
 			break;
-		case 3:
+		case POWER_REQUEST_OFF:
 			sys_system_off(false);
 			break;
-		case 4:
+		case POWER_REQUEST_REBOOT:
 			sys_system_reboot();
 			break;
-		case 5:
+		case POWER_REQUEST_OFF_SILENT:
 			sys_system_off(true);
+			break;
+		case POWER_REQUEST_UF2:
+			NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
+			sys_system_reboot();
+			break;
+		case POWER_REQUEST_UF2_SERIAL:
+			NRF_POWER->GPREGRET = 0x4e; // DFU_MAGIC_SERIAL_ONLY_RESET
+			sys_system_reboot();
 			break;
 		default:
 			break;
 		}
-		sys_power_state_request(-1); // clear request
+		sys_power_state_request(POWER_REQUEST_CLEAR); // clear request
 
 		bool docked = dock_read();
 		bool charging = chg_read();

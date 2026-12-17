@@ -121,6 +121,16 @@ static void print_board(void)
 	printk("\nBoard: " CONFIG_BOARD "\n");
 	printk("SOC: " CONFIG_SOC "\n");
 	printk("Target: " CONFIG_BOARD_TARGET "\n");
+
+#if ADAFRUIT_BOOTLOADER
+	// TODO: if anything else uses TIMER2, this needs to be stored at boot
+	uint32_t bootloader_version = NRF_TIMER2->CC[0];
+	printk("\nBootloader: UF2 Bootloader %d.%d.%d\n", (bootloader_version >> 16) & 255, (bootloader_version >> 8) & 255, bootloader_version & 255);
+#elif NRF5_BOOTLOADER
+	printk("\nBootloader: NRF5 Bootloader\n");
+#else
+	printk("\nBootloader: None\n");
+#endif
 }
 
 static void print_sensor(void)
@@ -501,6 +511,7 @@ static void print_help(void)
 	printk("\nping <address>             Ping specified address\n");
 	printk("pair                         Enter pairing mode\n");
 	printk("clear                        Clear pairing data\n");
+	printk("wake                         Wake up ESB from suspended state\n");
 #if DFU_EXISTS
 	printk("\ndfu                          Enter DFU bootloader\n");
 #endif
@@ -548,6 +559,7 @@ static void console_thread(void)
 	const char command_ping[] = "ping";
 	const char command_pair[] = "pair";
 	const char command_clear[] = "clear";
+	const char command_wake[] = "wake";
 #if DFU_EXISTS
 	const char command_dfu[] = "dfu";
 #endif
@@ -626,6 +638,10 @@ static void console_thread(void)
 		{
 			sensor_request_calibration();
 		}
+		else if (strcmp(argv[0], command_wake) == 0)
+		{
+			esb_set_tracker_state(FIND_DONGLE);
+		}
 		else if (strcmp(argv[0], command_6_side) == 0)
 		{
 			sensor_request_calibration_6_side();
@@ -676,8 +692,7 @@ static void console_thread(void)
 		else if (strcmp(argv[0], command_dfu) == 0)
 		{
 #if ADAFRUIT_BOOTLOADER
-			NRF_POWER->GPREGRET = 0x57; // DFU_MAGIC_UF2_RESET
-			sys_request_system_reboot(false);
+			sys_request_system_dfu_uf2(false);
 #endif
 #if NRF5_BOOTLOADER
 			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);

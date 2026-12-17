@@ -61,6 +61,9 @@
 #define ESB_STATUS_NO_SLOTS 201
 #define ESB_STATUS_NOT_ACCEPTING 202
 #define ESB_STATUS_NOT_PAIRED 203
+#define ESB_STATUS_WEAK_SIGNAL 204
+
+#define ESB_RSSI_PAIRING_SIGNAL_STRENGTH 60
 
 #define ESB_EMPTY_PAYLOAD(_pipe, _length) \
 	{                                     \
@@ -69,7 +72,7 @@
 		.data = {0}}
 
 void event_handler(struct esb_evt const *event);
-int esb_initialize(bool tx, bool advertize);
+int esb_initialize(bool tx, bool advertise);
 void esb_deinitialize(void);
 void fill_packets_stat(uint8_t *data);
 
@@ -123,12 +126,19 @@ struct ping_request_t
 	enum esb_tracker_state_t return_sate;
 };
 
-enum esb_tracker_state_t esb_get_tracker_state(void);
-void esb_set_tracker_state(enum esb_tracker_state_t state);
+struct esb_ping_request {
+	uint64_t target;
+	uint64_t time;
+	uint8_t channel;
+	enum esb_tracker_state return_state;
+};
+
+enum esb_tracker_state esb_get_tracker_state(void);
+void esb_set_tracker_state(enum esb_tracker_state state);
 // Waits state change from from_state maximum timeout_ms millisconds.
 // Returns true if the state was changed or false if the state remained from_state
 // when timeout was reached
-bool esb_wait_state_change(enum esb_tracker_state_t from_state, uint32_t timeout_ms);
+bool esb_wait_state_change(enum esb_tracker_state from_state, uint32_t timeout_ms);
 
 /*
  * Best channels and frequencies to use:
@@ -143,7 +153,7 @@ bool esb_wait_state_change(enum esb_tracker_state_t from_state, uint32_t timeout
  * ONLY USE EVEN CHANNELS
  */
 
-#define ESB_RIMARY_ADVERTISEMENT_CHANNEL 22
+#define ESB_PRIMARY_ADVERTISEMENT_CHANNEL 22
 #define ESB_SECONDARY_ADVERTISEMENT_CHANNEL 4
 #define ESB_CHANNELS_AMOUNT 37
 #define ESB_CHANNELS 78, 76, 80, 82, 74, 72, 52, 50, 24, 48, 70, 68, 46, 44, 20, 54, 56, 28, 30, 6, 8, 10, 12, 14, 16, 18, 32, 34, 36, 38, 40, 42, 58, 60, 62, 64, 66
