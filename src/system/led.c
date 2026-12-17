@@ -458,9 +458,12 @@ static void led_thread(void)
 			break;
 
 		case SYS_LED_PATTERN_ONESHOT_USER:
+			led_pattern_state++;
 			set_colors_from_override();
-			k_msleep(override_timeout);
-			set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_HIGHEST);
+			if (led_pattern_state == 2)
+				set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_HIGHEST);
+			else
+				k_msleep(override_timeout);
 			break;
 
 		case SYS_LED_PATTERN_ON_PERSIST:
