@@ -709,6 +709,7 @@ static void power_thread(void)
 		else if ((!adc_abnormal && !chg_ret) && get_status(SYS_STATUS_SYSTEM_ERROR))
 			set_status(SYS_STATUS_SYSTEM_ERROR, false);
 
+		// TODO: Always setting led!
 		if (chg_ret)
 			set_led(SYS_LED_PATTERN_CRITICAL, SYS_LED_PRIORITY_CRITICAL);
 		else

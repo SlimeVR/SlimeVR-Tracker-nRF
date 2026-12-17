@@ -372,7 +372,7 @@ void set_led(enum sys_led_pattern led_pattern, int priority)
 void led_override(enum user_led_pattern pattern, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness, uint32_t timeout)
 {
 	// set pattern to off first so existing user override is cancelled
-	set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_HIGHEST);
+	set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_USER);
 	if (pattern == U_PATTERN_ON)
 	{
 		override_r = r;
@@ -380,7 +380,7 @@ void led_override(enum user_led_pattern pattern, uint8_t r, uint8_t g, uint8_t b
 		override_b = b;
 		override_brightness = brightness;
 		override_timeout = timeout;
-		set_led(SYS_LED_PATTERN_ONESHOT_USER, SYS_LED_PRIORITY_HIGHEST);
+		set_led(SYS_LED_PATTERN_ONESHOT_USER, SYS_LED_PRIORITY_USER);
 	}
 }
 
