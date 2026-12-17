@@ -511,12 +511,12 @@ int sensor_init(sensor_dev_t *sensor_dev)
     gpio_init_callback(&sensor_cb_data, sensor_interrupt_handler, BIT(int0.pin));
     gpio_add_callback(int0.port, &sensor_cb_data);
 #else
-    LOG_WRN("IMU FIFO THS/WM/WTM GPIO does not exist");
-    LOG_WRN("IMU FIFO THS/WM/WTM not available");
+    LOG_DBG("IMU FIFO THS/WM/WTM GPIO does not exist");
+    LOG_DBG("IMU FIFO THS/WM/WTM not available");
 #endif
 
-    LOG_INF("Using %s", fusion_names[sensor_dev->fusion_id]);
-    LOG_INF("Initialized fusion");
+    LOG_DBG("Using %s", fusion_names[sensor_dev->fusion_id]);
+    LOG_DBG("Initialized fusion");
     sensor_dev->sensor_fusion_init = true;
     sensor_dev->packet_errors = 0;
     return 0;
