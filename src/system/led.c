@@ -369,21 +369,18 @@ void set_led(enum sys_led_pattern led_pattern, int priority)
 #endif
 }
 
-void led_override(enum user_led_pattern pattern, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness, uint32_t timeout) {
-	if(pattern == U_PATTERN_OFF) {
-		if(override_timeout != 0) {
-			override_timeout = 0;
-			k_thread_resume(led_thread_id);
-			k_wakeup(led_thread_id);
-		}
-	} else if(pattern == U_PATTERN_ON) {
+void led_override(enum user_led_pattern pattern, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness, uint32_t timeout)
+{
+	// set pattern to off first so existing user override is cancelled
+	set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_USER);
+	if (pattern == U_PATTERN_ON)
+	{
 		override_r = r;
 		override_g = g;
 		override_b = b;
 		override_brightness = brightness;
 		override_timeout = timeout;
-		k_thread_resume(led_thread_id);
-		k_wakeup(led_thread_id);
+		set_led(SYS_LED_PATTERN_ONESHOT_USER, SYS_LED_PRIORITY_USER);
 	}
 }
 
@@ -395,13 +392,6 @@ static void led_thread(void)
 #else
 	while (1)
 	{
-		if(override_timeout > 0) {
-			set_colors_from_override();
-			uint16_t sleep_for = override_timeout;
-			override_timeout = 0;
-			k_msleep(sleep_for);
-			continue;
-		}
 		LOG_DBG("led_thread: current_led_pattern %d", current_led_pattern);
 		switch (current_led_pattern)
 		{
@@ -465,6 +455,15 @@ static void led_thread(void)
 				set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_HIGHEST);
 			else
 				k_msleep(200);
+			break;
+
+		case SYS_LED_PATTERN_ONESHOT_USER:
+			led_pattern_state++;
+			set_colors_from_override();
+			if (led_pattern_state == 2)
+				set_led(SYS_LED_PATTERN_OFF, SYS_LED_PRIORITY_HIGHEST);
+			else
+				k_msleep(override_timeout);
 			break;
 
 		case SYS_LED_PATTERN_ON_PERSIST:

@@ -26,7 +26,7 @@ LED priorities (0 is highest)
 #define SYS_LED_PRIORITY_CHARGER 6
 #define SYS_LED_PRIORITY_WARN 7
 #define SYS_LED_PRIORITY_SYSTEM 8
-#define SYS_LED_PATTERN_DEPTH 8
+#define SYS_LED_PATTERN_DEPTH 9
 
 // RGB
 // Red, Green, Blue
@@ -56,6 +56,8 @@ enum sys_led_pattern {
 
 	SYS_LED_PATTERN_ONESHOT_PROGRESS, // 200ms on 200ms off, 2 times				// Success | progress indicator
 	SYS_LED_PATTERN_ONESHOT_COMPLETE, // 200ms on 200ms off, 4 times				// Success
+
+	SYS_LED_PATTERN_ONESHOT_USER, // user-provided duration and color
 
 	SYS_LED_PATTERN_ON_PERSIST, // 20% duty cycle									// Success | indicates charged
 	SYS_LED_PATTERN_LONG_PERSIST, // 20% duty cycle, 500ms on 500ms off				// Charging| indicates low battery
