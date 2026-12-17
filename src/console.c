@@ -26,6 +26,12 @@
 
 #include <ctype.h>
 
+#define DFU_EXISTS CONFIG_BUILD_OUTPUT_UF2 || CONFIG_BOARD_HAS_NRF5_BOOTLOADER
+#define ADAFRUIT_BOOTLOADER CONFIG_BUILD_OUTPUT_UF2
+#define NRF5_BOOTLOADER CONFIG_BOARD_HAS_NRF5_BOOTLOADER
+
+static bool console_running = false;
+
 LOG_MODULE_REGISTER(console, LOG_LEVEL_INF);
 
 static void console_thread(void);
@@ -35,10 +41,6 @@ static K_THREAD_STACK_DEFINE(console_thread_stack, 1024); // TODO: larger stack 
 #else
 K_THREAD_DEFINE(console_thread_id, 1024, console_thread, NULL, NULL, NULL, CONSOLE_THREAD_PRIORITY, 0, 0);
 #endif
-
-#define DFU_EXISTS CONFIG_BUILD_OUTPUT_UF2 || CONFIG_BOARD_HAS_NRF5_BOOTLOADER
-#define ADAFRUIT_BOOTLOADER CONFIG_BUILD_OUTPUT_UF2
-#define NRF5_BOOTLOADER CONFIG_BOARD_HAS_NRF5_BOOTLOADER
 
 #if NRF5_BOOTLOADER
 static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
@@ -108,6 +110,8 @@ void console_thread_create(void)
 void console_thread_abort(void)
 {
 #if USB_EXISTS
+	while (console_running) // do not abort while console is busy
+		k_usleep(1);
 	k_thread_abort(&console_thread_id);
 #endif
 }
@@ -534,6 +538,7 @@ static void print_help(void)
 
 static void console_thread(void)
 {
+	console_running = true;
 #if USB_EXISTS
 	console_getline_init();
 	while (log_data_pending())
@@ -590,11 +595,14 @@ static void console_thread(void)
 	const char command_nvs[] = "nvs";
 
 	while (1) {
+		console_running = false;
 #if USB_EXISTS
 		char *line = console_getline();
 #else
 		char *line = rtt_console_getline();
 #endif
+		console_running = true;
+
 		char* argv[7] = {NULL}; // command and 4 args
 		size_t argc = parse_args(line, argv, ARRAY_SIZE(argv));
 		if(argc == 0)
