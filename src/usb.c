@@ -52,7 +52,6 @@ static void status_cb(enum usb_dc_status_code status, const uint8_t *param)
 		break;
 	case USB_DC_CONNECTED:
 		set_status(SYS_STATUS_USB_CONNECTED, true);
-		pm_device_action_run(cons, PM_DEVICE_ACTION_RESUME);
 		k_thread_create(&usb_ctrl_thread_id, usb_ctrl_thread_stack, K_THREAD_STACK_SIZEOF(usb_ctrl_thread_stack), (k_thread_entry_t)usb_ctrl_thread, NULL, NULL, NULL, CONSOLE_THREAD_PRIORITY, 0, K_NO_WAIT);
 		if (use_hid)
 			hid_thread_create();
@@ -78,11 +77,11 @@ static void status_cb(enum usb_dc_status_code status, const uint8_t *param)
 		if (use_hid)
 			hid_thread_abort();
 		k_thread_abort(&usb_ctrl_thread_id);
-		pm_device_action_run(cons, PM_DEVICE_ACTION_SUSPEND);
 		if (dtr)
 		{
 			LOG_INF("USB disconnected before DTR unset");
 			set_status(SYS_STATUS_SERIAL_ACTIVE, false);
+			pm_device_action_run(cons, PM_DEVICE_ACTION_SUSPEND);
 			console_thread_abort();
 			log_backend_disable(backend);
 		}
@@ -105,6 +104,7 @@ static void usb_init_thread(void)
 static void usb_ctrl_thread(void)
 {
 	const struct log_backend *backend = log_backend_get_by_name("log_backend_uart");
+	const struct device *const cons = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
 
 	// first check dfu on usb plug in
 #if DFU_EXISTS
@@ -134,6 +134,7 @@ static void usb_ctrl_thread(void)
 			if (dtr)
 			{
 				set_status(SYS_STATUS_SERIAL_ACTIVE, true);
+				pm_device_action_run(cons, PM_DEVICE_ACTION_RESUME);
 				console_thread_create();
 				log_backend_enable(backend, backend->cb->ctx, CONFIG_LOG_MAX_LEVEL);
 			}
@@ -154,6 +155,7 @@ static void usb_ctrl_thread(void)
 				}
 #endif
 				set_status(SYS_STATUS_SERIAL_ACTIVE, false);
+				pm_device_action_run(cons, PM_DEVICE_ACTION_SUSPEND);
 				console_thread_abort();
 				log_backend_disable(backend);
 			}
