@@ -431,7 +431,7 @@ static void sys_system_reboot(void) // TODO: add timeout
 //	retained_update();
 	wait_for_logging();
 #if ADAFRUIT_BOOTLOADER // if using Adafruit bootloader, skip dfu for next boot
-	if (!NRF_POWER->GPREGRET) // no other request
+	if (NRF_POWER->GPREGRET != 0x00 && NRF_POWER->GPREGRET != 0x4e && NRF_POWER->GPREGRET != 0x57) // no other request by us
 		NRF_POWER->GPREGRET = 0x6d; // DFU_MAGIC_SKIP
 #endif
 	sys_reboot(SYS_REBOOT_COLD);
@@ -469,7 +469,7 @@ bool vin_read(void) // blocking
 static void disable_DFU_thread(void)
 {
 #if ADAFRUIT_BOOTLOADER
-	if (!NRF_POWER->GPREGRET) // no other request
+	if (NRF_POWER->GPREGRET != 0x00 && NRF_POWER->GPREGRET != 0x4e && NRF_POWER->GPREGRET != 0x57) // no other request by us
 		NRF_POWER->GPREGRET = 0x6d; // DFU_MAGIC_SKIP
 #endif
 }
