@@ -93,6 +93,17 @@ int sensor_scan_ext(const sensor_ext_ssi_t *ext_ssi, uint16_t *ext_dev_addr, uin
 					{
 						if (id == dev_id[id_ind + l])
 						{
+							if (id == 0xFF) // a floating or stuck bus also reads 0xFF, so confirm with a neighbouring register
+							{
+								uint8_t check_reg = reg - 1;
+								uint8_t check = 0xFF;
+								err = ext_ssi->ext_write_read(addr, &check_reg, 1, &check, 1);
+								if (err || check == 0xFF)
+								{
+									LOG_WRN("Address 0x%02X reads 0xFF at registers 0x%02X and 0x%02X, ignoring (bus not responding?)", addr, reg, check_reg);
+									break;
+								}
+							}
 							*ext_dev_addr = addr;
 							*ext_dev_reg = reg;
 							LOG_INF("Valid device found at address: 0x%02X (register: 0x%02X, value: 0x%02X)", addr, reg, id);
