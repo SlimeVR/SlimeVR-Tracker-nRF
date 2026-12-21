@@ -340,6 +340,22 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
 	return err;
 }
 
+// Sensor hub transactions only start on an accel data-ready, so the wait must cover at least one accel period.
+// A fixed 10ms is shorter than the period at 120Hz (8.3ms + transaction) or any lower ODR, which made aux
+// transfers fail at random depending on where the next data-ready fell.
+static int lsm_shub_timeout_ms(void)
+{
+	uint8_t ctrl1 = 0;
+	if (ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_CTRL1, &ctrl1))
+		return 10;
+	uint8_t odr = ctrl1 & 0x0F;
+	if (odr == ODR_OFF)
+		return 10; // no trigger, will time out
+	// ODR_1_875Hz = 1, ODR_7_5Hz = 2, then doubling: period = 1000 / (7.5 * 2^(odr - 2)) ms
+	int period = (odr == ODR_1_875Hz) ? 534 : (int)(134 >> (odr - 2)) + 1;
+	return CLAMP(2 * period + 2, 5, 150); // two periods covers a missed data-ready
+}
+
 int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 {
 	if (num_bytes != 2)
@@ -347,8 +363,13 @@ int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 		LOG_ERR("Unsupported write");
 		return -1;
 	}
+	int wait_ms = lsm_shub_timeout_ms();
+	int err = 0;
+	uint8_t status = 0;
+	for (int attempt = 0; attempt < 2 && !(status & 0x80); attempt++) // retry once
+	{
 	// Configure transaction and begin one-shot (AN5922, page 80, One-shot write routine)
-	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
+	err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
 	uint8_t slv0[3] = {(addr << 1) | 0x00, buf[0], 0xC0 | 0x00}; // write, SHUB_ODR = 440Hz, reading no bytes
 	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SLV0_ADD, slv0, 3);
 //	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SLV0_ADD, (addr << 1) | 0x00); // write
@@ -357,13 +378,15 @@ int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_DATAWRITE_SLV0, buf[1]);
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x44); // WRITE_ONCE, enable I2C master
 	// Wait for transaction
-	uint8_t status = 0;
-	int64_t timeout = k_uptime_get() + 10;
+	int64_t timeout = k_uptime_get() + wait_ms;
 	while (!(status & 0x80) && k_uptime_get() < timeout) // WR_ONCE_DONE
 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status);
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00); // disable I2C master
 	k_usleep(300);
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
+	if (~status & 0x80)
+		LOG_WRN("Write timeout (address 0x%02X, waited %dms, attempt %d)", addr, wait_ms, attempt + 1);
+	}
 	if (~status & 0x80)
 	{
 		LOG_ERR("Write timeout");
@@ -379,6 +402,7 @@ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_
 		LOG_ERR("Unsupported write_read");
 		return -1;
 	}
+	int wait_ms = lsm_shub_timeout_ms();
 	// Configure transaction and begin one-shot (AN5922, page 79, One-shot read routine)
 	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
 	uint8_t slv0[3] = {(addr << 1) | 0x01, ((const uint8_t *)write_buf)[0], 0xC0 | num_read}; // read, SHUB_ODR = 440Hz, reading num_read bytes
@@ -392,11 +416,11 @@ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_
 	uint8_t tmp;
 	err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_OUTX_H_A, &tmp); // clear XLDA
 	uint8_t status = 0;
-	int64_t timeout = k_uptime_get() + 10;
+	int64_t timeout = k_uptime_get() + wait_ms;
 	while (!(status & 0x01) && k_uptime_get() < timeout) // XLDA
 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_REG, &status);
 	status = 0;
-	timeout = k_uptime_get() + 10;
+	timeout = k_uptime_get() + wait_ms;
 	while (!(status & 0x01) && k_uptime_get() < timeout) // SENS_HUB_ENDOP
 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER_MAINPAGE, &status);
 	// Read data
@@ -405,6 +429,11 @@ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_
 	k_usleep(300);
 	err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SENSOR_HUB_1, read_buf, num_read);
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
+	if (!err && !(status & 0x01)) // no SENS_HUB_ENDOP: SENSOR_HUB_1 still holds old data, don't return it as a result
+	{
+		LOG_WRN("Read timeout (address 0x%02X, waited %dms)", addr, wait_ms);
+		return -1;
+	}
 	return err;
 }
 
