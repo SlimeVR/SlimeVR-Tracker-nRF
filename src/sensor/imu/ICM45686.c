@@ -28,8 +28,8 @@ static float clock_scale = 1; // ODR is scaled by clock_rate/clock_reference
 static float fifo_multiplier_factor = FIFO_MULT;
 static float fifo_multiplier = 0;
 static uint8_t ext_mode = SENSOR_EXT_MODE_OFF;
-static uint8_t ext_addr = 0;
-static uint8_t ext_reg = 0;
+static uint8_t ext_addr = 0xFF; // 0xFF = unknown, force DEV_PROFILE write
+static uint8_t ext_reg = 0xFF;
 static const sensor_mag_t *ext_mag = NULL;
 
 LOG_MODULE_REGISTER(ICM45686, LOG_LEVEL_DBG);
@@ -83,6 +83,11 @@ void icm45_shutdown(void)
 	last_accel_odr = 0xff; // reset last odr
 	last_gyro_odr = 0xff; // reset last odr
 	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_REG_MISC2, 0x02);
+	// soft reset clears AUX override and I2CM DEV_PROFILE registers, drop cached ext state so it is rewritten
+	ext_mode = SENSOR_EXT_MODE_OFF;
+	ext_mag = NULL;
+	ext_addr = 0xFF;
+	ext_reg = 0xFF;
 //	uint8_t ireg_buf[3];
 //	ireg_buf[1] = ICM45686_IPREG_BAR_REG_60;
 //	ireg_buf[2] = 0x6D & ~0x05; // set internal pull down resistors for AP pins (pin 10, 7)

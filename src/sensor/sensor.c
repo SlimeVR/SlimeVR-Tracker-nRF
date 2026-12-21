@@ -723,9 +723,17 @@ int sensor_init(void)
 #if SENSOR_MAG_SPI_EXISTS
 		LOG_INF("Requested SPI frequency: %.2fMHz", (double)sensor_mag_spi_dev.config.frequency / 1000000.0);
 #endif
-		LOG_INF("Magnetometer initial rate: %.2fHz", 1.0 / (double)mag_actual_time);
 		if (err < 0)
-			return err;
+		{
+			// do not take the IMU down with the magnetometer, continue without it
+			LOG_ERR("Magnetometer init failed (%d), continuing without magnetometer", err);
+			mag_enabled = false;
+			err = 0;
+		}
+		else
+		{
+			LOG_INF("Magnetometer initial rate: %.2fHz", 1.0 / (double)mag_actual_time);
+		}
 // 0-1ms to setup mmc
 	}
 	LOG_INF("Initialized sensors");
