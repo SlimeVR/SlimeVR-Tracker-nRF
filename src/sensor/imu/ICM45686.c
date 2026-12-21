@@ -109,21 +109,9 @@ int icm45_init(float clock_rate, float accel_time, float gyro_time, float *accel
 		err |= ssi_reg_update_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_RTC_CONFIG, 0x20, 0x20); // enable external CLKIN
 //		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_RTC_CONFIG, 0x23); // enable external CLKIN (0x20, default register value is 0x03)
 	}
-	uint8_t ireg_buf[3];
-	ireg_buf[0] = ICM45686_IPREG_BAR; // address is a word, icm is big endian
-	ireg_buf[1] = ICM45686_IPREG_BAR_REG_58;
-	ireg_buf[2] = 0xD9 & ~0x48; // disable internal pull resistors for AP pins (pin 13, 12)
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
-	ireg_buf[1] = ICM45686_IPREG_BAR_REG_59;
-	ireg_buf[2] = 0xB6 & ~0x92; // disable internal pull resistors for AP pins (pin 7, 1, 14)
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
-	ireg_buf[0] = ICM45686_IPREG_TOP1; // address is a word, icm is big endian
-	ireg_buf[1] = ICM45686_SREG_CTRL;
-	ireg_buf[2] = 0x02; // set big endian
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
+	err |= icm45_bank_write_byte(ICM45686_IPREG_BAR, ICM45686_IPREG_BAR_REG_58, 0xD9 & ~0x48); // disable internal pull resistors for AP pins (pin 13, 12)
+	err |= icm45_bank_write_byte(ICM45686_IPREG_BAR, ICM45686_IPREG_BAR_REG_59, 0xB6 & ~0x92); // disable internal pull resistors for AP pins (pin 7, 1, 14)
+	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_SREG_CTRL, 0x02); // set big endian
 	last_accel_odr = 0xff; // reset last odr
 	last_gyro_odr = 0xff; // reset last odr
 	err |= icm45_update_odr(accel_time, gyro_time, accel_actual_time, gyro_actual_time);
