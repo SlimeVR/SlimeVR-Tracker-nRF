@@ -34,6 +34,65 @@ static const sensor_mag_t *ext_mag = NULL;
 
 LOG_MODULE_REGISTER(ICM45686, LOG_LEVEL_DBG);
 
+int icm45_bank_write(const uint8_t bank, const uint8_t reg, const uint8_t *buf, uint32_t num_bytes)
+{
+	if (num_bytes == 0)
+	{
+		LOG_ERR("Invalid bank write size");
+		return -1;
+	}
+
+	int err = 0;
+	uint8_t ireg_buf[3];
+	ireg_buf[0] = bank;
+	ireg_buf[1] = reg;
+	ireg_buf[2] = buf[0];
+	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3);
+	k_busy_wait(4);
+
+	// From datasheet: Burst-write and burst-read operations are not supported when accessing IREGs from the host
+	// From datasheet: After the contents from the IREG_DATA register is written to the selected register, the internal 16-bit address is auto-incremented.
+	for (uint32_t i = 1; i < num_bytes; i++)
+	{
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_DATA, buf[i]);
+		k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
+	}
+
+	return err;
+}
+
+int icm45_bank_write_byte(const uint8_t bank, const uint8_t reg, const uint8_t value)
+{
+	return icm45_bank_write(bank, reg, &value, 1);
+}
+
+int icm45_bank_read(const uint8_t bank, const uint8_t reg, uint8_t *buf, uint32_t num_bytes)
+{
+	if (num_bytes == 0)
+	{
+		LOG_ERR("Invalid bank read size");
+		return -1;
+	}
+
+	int err = 0;
+	uint8_t ireg_buf[2];
+	ireg_buf[0] = bank;
+	ireg_buf[1] = reg;
+	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 2);
+	k_busy_wait(4);
+
+	for (uint32_t i = 0; i < num_bytes; i++)
+	{
+		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_DATA, &buf[i]);
+		k_busy_wait(4);
+	}
+	return err;
+}
+
+int icm45_bank_read_byte(const uint8_t bank, const uint8_t reg, uint8_t *value) {
+	return icm45_bank_read(bank, reg, value, 1);
+}
+
 int icm45_init(float clock_rate, float accel_time, float gyro_time, float *accel_actual_time, float *gyro_actual_time)
 {
 	// setup interface for SPI
@@ -55,16 +114,16 @@ int icm45_init(float clock_rate, float accel_time, float gyro_time, float *accel
 	ireg_buf[1] = ICM45686_IPREG_BAR_REG_58;
 	ireg_buf[2] = 0xD9 & ~0x48; // disable internal pull resistors for AP pins (pin 13, 12)
 	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	k_usleep(4); // Wait 4uS after writing IREG, as per datasheet
+	k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
 	ireg_buf[1] = ICM45686_IPREG_BAR_REG_59;
 	ireg_buf[2] = 0xB6 & ~0x92; // disable internal pull resistors for AP pins (pin 7, 1, 14)
 	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	k_usleep(4); // Wait 4uS after writing IREG, as per datasheet
+	k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
 	ireg_buf[0] = ICM45686_IPREG_TOP1; // address is a word, icm is big endian
 	ireg_buf[1] = ICM45686_SREG_CTRL;
 	ireg_buf[2] = 0x02; // set big endian
 	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	k_usleep(4); // Wait 4uS after writing IREG, as per datasheet
+	k_busy_wait(4); // Wait 4uS after writing IREG, as per datasheet
 	last_accel_odr = 0xff; // reset last odr
 	last_gyro_odr = 0xff; // reset last odr
 	err |= icm45_update_odr(accel_time, gyro_time, accel_actual_time, gyro_actual_time);
@@ -265,88 +324,23 @@ uint8_t icm45_setup_DRDY(uint16_t threshold)
 uint8_t icm45_setup_WOM(void) // TODO: check if working
 {
 	uint8_t interrupts;
-	uint8_t ireg_buf[5];
+	uint8_t ireg_buf[3];
 	int err = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_STATUS0, &interrupts); // clear reset done int flag // TODO: is this needed
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG0, 0x00); // disable default interrupt (RESET_DONE)
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_ACCEL_CONFIG0, ACCEL_UI_FS_SEL_8G << 4 | ACCEL_ODR_200Hz); // set accel ODR and FS
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_PWR_MGMT0, ACCEL_MODE_LP); // set accel and gyro modes
-	ireg_buf[0] = ICM45686_IPREG_SYS2; // address is a word, icm is big endian
-	ireg_buf[1] = ICM45686_IPREG_SYS2_REG_129;
-	ireg_buf[2] = 0x00; // set ACCEL_LP_AVG_SEL to 1x
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
+	err |= icm45_bank_write_byte(ICM45686_IPREG_SYS2, ICM45686_IPREG_SYS2_REG_129, 0x00); // set ACCEL_LP_AVG_SEL to 1x
 	// should already be defaulted to AULP
-//	ireg_buf[0] = ICM45686_IPREG_TOP1;
-//	ireg_buf[1] = ICM45686_SMC_CONTROL_0;
-//	ireg_buf[2] = 0x60; // set ACCEL_LP_CLK_SEL to AULP
-//	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3); // write buffer
-	ireg_buf[0] = ICM45686_IPREG_TOP1;
-	ireg_buf[1] = ICM45686_ACCEL_WOM_X_THR;
-	ireg_buf[2] = 0x08; // set wake thresholds // 8 x 3.9 mg is ~31.25 mg
-	ireg_buf[3] = 0x08; // set wake thresholds
-	ireg_buf[4] = 0x08; // set wake thresholds
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 5); // write buffer
+//	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_SMC_CONTROL_0, 0x60); // set ACCEL_LP_CLK_SEL to AULP
+	ireg_buf[0] = 0x08; // set wake thresholds // 8 x 3.9 mg is ~31.25 mg
+	ireg_buf[1] = 0x08;
+	ireg_buf[2] = 0x08;
+	err |= icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_ACCEL_WOM_X_THR, ireg_buf, 3);
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_TMST_WOM_CONFIG, 0x14); // enable WOM, enable WOM interrupt
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG1, INT1_STATUS_WOM_X | INT1_STATUS_WOM_Y | INT1_STATUS_WOM_Z);
 	if (err)
 		LOG_ERR("Communication error");
 	return NRF_GPIO_PIN_PULLUP << 4 | NRF_GPIO_PIN_SENSE_LOW; // active low
-}
-
-int icm45_bank_write(const uint8_t bank, const uint8_t reg, const uint8_t *buf, uint32_t num_bytes)
-{
-	if (num_bytes == 0)
-	{
-		LOG_ERR("Invalid bank write size");
-		return -1;
-	}
-
-	int err = 0;
-	uint8_t ireg_buf[3];
-	ireg_buf[0] = bank;
-	ireg_buf[1] = reg;
-	ireg_buf[2] = buf[0];
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3);
-	k_usleep(4);
-
-	for (uint32_t i = 1; i < num_bytes; i++)
-	{
-		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_DATA, buf[i]);
-		k_usleep(4);
-	}
-
-	return err;
-}
-
-int icm45_bank_write_byte(const uint8_t bank, const uint8_t reg, const uint8_t value)
-{
-	return icm45_bank_write(bank, reg, &value, 1);
-}
-
-int icm45_bank_read(const uint8_t bank, const uint8_t reg, uint8_t *buf, uint32_t num_bytes)
-{
-	if (num_bytes == 0)
-	{
-		LOG_ERR("Invalid bank read size");
-		return -1;
-	}
-
-	int err = 0;
-	uint8_t ireg_buf[2];
-	ireg_buf[0] = bank;
-	ireg_buf[1] = reg;
-	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 2);
-	k_usleep(4);
-
-	for (uint32_t i = 0; i < num_bytes; i++)
-	{
-		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_DATA, &buf[i]);
-		k_usleep(4);
-	}
-	return err;
-}
-
-int icm45_bank_read_byte(const uint8_t bank, const uint8_t reg, uint8_t *value) {
-	return icm45_bank_read(bank, reg, value, 1);
 }
 
 int icm45_ext_addr_set(const uint8_t addr, const uint8_t reg) {
@@ -383,7 +377,7 @@ int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 
 	int err = icm45_ext_addr_set(addr, ext_reg);
 
-	err |= icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_I2CM_WR_DATA_0, buf, num_bytes);
+	err |= icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_I2CM_WR_DATA_0, buf, num_bytes); // TODO: Burst write not supported?
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x80 + num_bytes); // Last transaction, channel 0, write num_bytes bytes
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x01); // No restarts, fast mode, start transaction
 
