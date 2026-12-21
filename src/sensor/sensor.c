@@ -399,6 +399,7 @@ int sensor_request_scan(bool force)
 		sensor_mag_dev.addr = 0x00;
 		sensor_imu_dev_reg = 0xFF;
 		sensor_mag_dev_reg = 0xFF;
+		sensor_scan_clear(); // drop retained "not found" markers so a forced scan really rescans
 		LOG_INF("Requested sensor scan");
 	}
 	k_thread_create(&sensor_thread_id, sensor_thread_id_stack, K_THREAD_STACK_SIZEOF(sensor_thread_id_stack), (k_thread_entry_t)sensor_scan_thread, NULL, NULL, NULL, SENSOR_SCAN_THREAD_PRIORITY, 0, K_NO_WAIT);

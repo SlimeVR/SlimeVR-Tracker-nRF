@@ -389,7 +389,8 @@ int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 
 	uint8_t last_status = 0;
 	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	while (last_status & 0x01) // I2CM busy
+	int64_t i2cm_timeout = k_uptime_get() + 10;
+	while ((last_status & 0x01) && k_uptime_get() < i2cm_timeout) // I2CM busy
 	{
 		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
 	}
@@ -429,7 +430,8 @@ int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t nu
 
 	uint8_t last_status = 0;
 	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	while (last_status & 0x01) // I2CM busy
+	int64_t i2cm_timeout = k_uptime_get() + 10;
+	while ((last_status & 0x01) && k_uptime_get() < i2cm_timeout) // I2CM busy
 	{
 		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
 	}
@@ -474,6 +476,7 @@ int icm45_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag
 			break;
 
 		case SENSOR_EXT_MODE_I2CM_AUTONOMOUS:
+			return -1; // autonomous I2CM stops INT1 with QMC6309 (no sensor data); use manual reads like LSM6DSV
 			ext_mag = mag;
 			const uint8_t total_bytes = mag->ext_burst + mag->ext_dummy_bytes;
 			if (total_bytes > 15) {
