@@ -1076,6 +1076,12 @@ void sensor_loop(void)
 			}
 			else if (processed_packets == packets && packets > 0)
 			{
+				if (packet_errors >= 10)
+				{
+					// threshold error was raised but data is flowing again, do not leave the error latched
+					LOG_WRN("Packets recovered after packet error threshold, clearing sensor error");
+					set_status(SYS_STATUS_SENSOR_ERROR, false);
+				}
 				packet_errors = 0;
 			}
 
