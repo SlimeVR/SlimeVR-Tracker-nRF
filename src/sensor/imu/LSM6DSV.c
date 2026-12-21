@@ -434,6 +434,11 @@ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_
 		LOG_WRN("Read timeout (address 0x%02X, waited %dms)", addr, wait_ms);
 		return -1;
 	}
+	if (!err && (status & 0x08)) // SLAVE0_NACK: nothing at this address, SENSOR_HUB_1 holds leftover data
+	{
+		LOG_DBG("No acknowledge (address 0x%02X)", addr);
+		return -1;
+	}
 	return err;
 }
 
