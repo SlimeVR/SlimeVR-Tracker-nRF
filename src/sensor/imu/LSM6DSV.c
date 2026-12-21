@@ -318,6 +318,14 @@ int lsm_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_a
 		case SENSOR_EXT_MODE_I2CM_PROXY:
 			// enable internal pull-up for auxiliary I2C
 			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_IF_CFG, 0x58); // SHUB_PU_EN, INT H_LACTIVE active low, PP_OD open-drain
+			// sensor hub transactions are triggered by accel data ready, so accel must be running (it is off after reset)
+			uint8_t ctrl1 = 0;
+			err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_CTRL1, &ctrl1);
+			if (!err && (ctrl1 & 0x0F) == ODR_OFF)
+			{
+				err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_CTRL1, OP_MODE_XL_HP << 4 | ODR_480Hz); // enable accel for sensor hub
+				k_msleep(5); // accel turn-on
+			}
 			sensor_interface_ext_configure(&sensor_ext_lsm6dsv);
 			break;
 

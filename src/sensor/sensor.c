@@ -315,6 +315,9 @@ int sensor_scan(void)
 	if (mag_id < 0 && (sensor_imu_dev_reg & 0x80)) // SPI IMU
 	{
 		// IMU may support I2CM if the magnetometer is connected through the IMU
+		// reset the IMU first: a manual scan can stop the sensor thread in the middle of an aux
+		// transaction or with the IMU in low power, leaving the aux master busy (I2CM error 01/06)
+		sensor_imu->shutdown();
 		int err = sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_PROXY, NULL, 0);
 		if (!err)
 		{
