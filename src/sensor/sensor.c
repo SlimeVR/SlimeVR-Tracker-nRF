@@ -887,10 +887,14 @@ void sensor_loop(void)
 
 			// Read magnetometer, if in manual mode
 			float raw_m[3];
+			memcpy(raw_m, last_m, sizeof(last_m)); // drivers may return early (data not ready) without writing raw_m, treat that as no new data
 			bool mag_read = false;
-			if (mag_manual && (k_uptime_get() - last_mag_time > mag_interval)) // some magnetometer do not have int pin // TODO: implement for magnetometer that does, or read status byte
+			static int64_t last_mag_attempt = 0;
+			int64_t mag_retry = MAX(mag_interval / 5, 5); // after a miss do not retry every loop, aux bus reads through the IMU are slow
+			if (mag_manual && (k_uptime_get() - last_mag_time > mag_interval) && (k_uptime_get() - last_mag_attempt > mag_retry)) // some magnetometer do not have int pin // TODO: implement for magnetometer that does, or read status byte
 			{
 				mag_read = true;
+				last_mag_attempt = k_uptime_get();
 				sensor_mag->mag_read(raw_m); // reading mag last, and it will be processed last
 			}
 #if DEBUG

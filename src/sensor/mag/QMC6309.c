@@ -177,7 +177,7 @@ void qmc_mag_read(float m[3])
 	while((status & STAT_DATA_RDY_MASK) == 0 && k_uptime_get() <= timeout);
 
 	if ((status & STAT_DATA_RDY_MASK) == 0) {
-		LOG_WRN("Data not ready");
+		LOG_DBG("Data not ready"); // expected occasionally when polled slightly early, caller retries
 		return;
 	}
 
