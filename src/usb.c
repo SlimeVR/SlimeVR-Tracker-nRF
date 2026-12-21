@@ -30,7 +30,7 @@ uint32_t last_dtr = 0;
 LOG_MODULE_REGISTER(usb, LOG_LEVEL_INF);
 
 static void usb_init_thread(void);
-K_THREAD_DEFINE(usb_init_thread_id, 256, usb_init_thread, NULL, NULL, NULL, USB_INIT_THREAD_PRIORITY, 0, 0);
+SYS_INIT(usb_init_thread, APPLICATION, CONFIG_KERNEL_INIT_PRIORITY_DEVICE);
 
 static void usb_ctrl_thread(void);
 static struct k_thread usb_ctrl_thread_id;
@@ -83,7 +83,7 @@ static void status_cb(enum usb_dc_status_code status, const uint8_t *param)
 		{
 			LOG_INF("USB disconnected before DTR unset");
 			set_status(SYS_STATUS_SERIAL_ACTIVE, false);
-			console_thread_abort();
+			console_usb_disconnected();
 			log_backend_disable(backend);
 		}
 		break;
@@ -134,8 +134,8 @@ static void usb_ctrl_thread(void)
 			if (dtr)
 			{
 				set_status(SYS_STATUS_SERIAL_ACTIVE, true);
-				console_thread_create();
 				log_backend_enable(backend, backend->cb->ctx, CONFIG_LOG_MAX_LEVEL);
+				console_usb_connected();
 			}
 			else
 			{
@@ -154,7 +154,7 @@ static void usb_ctrl_thread(void)
 				}
 #endif
 				set_status(SYS_STATUS_SERIAL_ACTIVE, false);
-				console_thread_abort();
+				console_usb_disconnected();
 				log_backend_disable(backend);
 			}
 		}

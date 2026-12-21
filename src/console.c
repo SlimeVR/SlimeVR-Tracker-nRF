@@ -7,6 +7,7 @@
 #include "build_defines.h"
 #include "parse_args.h"
 #include "connection/pairing.h"
+#include "console.h"
 
 #if CONFIG_USB_DEVICE_STACK
 #define USB DT_NODELABEL(usbd)
@@ -30,17 +31,12 @@
 #define ADAFRUIT_BOOTLOADER CONFIG_BUILD_OUTPUT_UF2
 #define NRF5_BOOTLOADER CONFIG_BOARD_HAS_NRF5_BOOTLOADER
 
-static bool console_running = false;
-
 LOG_MODULE_REGISTER(console, LOG_LEVEL_INF);
 
 static void console_thread(void);
-#if USB_EXISTS
-static struct k_thread console_thread_id;
-static K_THREAD_STACK_DEFINE(console_thread_stack, 1024); // TODO: larger stack size to handle print info
-#else
 K_THREAD_DEFINE(console_thread_id, 1024, console_thread, NULL, NULL, NULL, CONSOLE_THREAD_PRIORITY, 0, 0);
-#endif
+
+struct k_event console_events;
 
 #if NRF5_BOOTLOADER
 static const struct device *gpio_dev = DEVICE_DT_GET(DT_NODELABEL(gpio0));
@@ -100,20 +96,60 @@ static uint8_t meow_colors[] = {
 	177
 };
 
-void console_thread_create(void)
-{
-#if USB_EXISTS
-	k_thread_create(&console_thread_id, console_thread_stack, K_THREAD_STACK_SIZEOF(console_thread_stack), (k_thread_entry_t)console_thread, NULL, NULL, NULL, CONSOLE_THREAD_PRIORITY, 0, K_NO_WAIT);
+static const char command_help[] = "help";
+
+static const char command_info[] = "info";
+static const char command_uptime[] = "uptime";
+static const char command_reboot[] = "reboot";
+static const char command_shutdown[] = "shutdown";
+static const char command_battery[] = "battery";
+static const char command_scan[] = "scan";
+static const char command_calibrate[] = "calibrate";
+static const char command_6_side[] = "6-side";
+#if SENSOR_MAG_EXISTS
+static const char command_mag[] = "mag";
 #endif
+static const char command_set[] = "set";
+static const char command_ping[] = "ping";
+static const char command_pair[] = "pair";
+static const char command_clear[] = "clear";
+static const char command_wake[] = "wake";
+#if DFU_EXISTS
+static const char command_dfu[] = "dfu";
+#endif
+static const char command_meow[] = "meow";
+static const char command_led[] = "led";
+
+// data
+static const char command_reset_data[] = "reset_data";
+static const char command_reset_arg_zro[] = "zro";
+static const char command_reset_arg_acc[] = "acc";
+#if SENSOR_MAG_EXISTS
+static const char command_reset_arg_mag[] = "mag";
+#endif
+static const char command_reset_arg_bat[] = "bat";
+static const char command_reset_arg_all[] = "all";
+
+// settings
+static const char command_list_config[] = "list_config";
+static const char command_write_config[] = "write_config";
+static const char command_read_config[] = "read_config";
+static const char command_reset_config[] = "reset_config";
+static const char command_wr_arg_all[] = "all";
+static const char command_wr_arg_base64[] = "base64";
+
+// debug
+static const char command_nvs[] = "nvs";
+
+static bool usb_connected = false;
+
+void console_usb_connected(void) {
+	usb_connected = true;
+	k_event_post(&console_events, EVT_CONSOLE_USB_CONNECTED);
 }
 
-void console_thread_abort(void)
-{
-#if USB_EXISTS
-	while (console_running) // do not abort while console is busy
-		k_usleep(1);
-	k_thread_abort(&console_thread_id);
-#endif
+void console_usb_disconnected(void) {
+	usb_connected = false;
 }
 
 static void print_board(void)
@@ -538,302 +574,267 @@ static void print_help(void)
 
 static void console_thread(void)
 {
-	console_running = true;
-#if USB_EXISTS
-	console_getline_init();
-	while (log_data_pending())
-		k_usleep(1);
-	k_msleep(100);
-	printk("*** " CONFIG_USB_DEVICE_MANUFACTURER " " CONFIG_USB_DEVICE_PRODUCT " ***\n");
-#endif
-	printk(FW_STRING);
-	print_help();
-
-	const char command_help[] = "help";
-
-	const char command_info[] = "info";
-	const char command_uptime[] = "uptime";
-	const char command_reboot[] = "reboot";
-	const char command_shutdown[] = "shutdown";
-	const char command_battery[] = "battery";
-	const char command_scan[] = "scan";
-	const char command_calibrate[] = "calibrate";
-	const char command_6_side[] = "6-side";
-#if SENSOR_MAG_EXISTS
-	const char command_mag[] = "mag";
-#endif
-	const char command_set[] = "set";
-	const char command_ping[] = "ping";
-	const char command_pair[] = "pair";
-	const char command_clear[] = "clear";
-	const char command_wake[] = "wake";
-#if DFU_EXISTS
-	const char command_dfu[] = "dfu";
-#endif
-	const char command_meow[] = "meow";
-	const char command_led[] = "led";
-
-	// data
-	const char command_reset_data[] = "reset_data";
-	const char command_reset_arg_zro[] = "zro";
-	const char command_reset_arg_acc[] = "acc";
-#if SENSOR_MAG_EXISTS
-	const char command_reset_arg_mag[] = "mag";
-#endif
-	const char command_reset_arg_bat[] = "bat";
-	const char command_reset_arg_all[] = "all";
-
-	// settings
-	const char command_list_config[] = "list_config";
-	const char command_write_config[] = "write_config";
-	const char command_read_config[] = "read_config";
-	const char command_reset_config[] = "reset_config";
-	const char command_wr_arg_all[] = "all";
-	const char command_wr_arg_base64[] = "base64";
-
-	// debug
-	const char command_nvs[] = "nvs";
-
+	#if USB_EXISTS
+		console_getline_init();
+	#endif
+	bool was_connected = false;
 	while (1) {
-		console_running = false;
-#if USB_EXISTS
-		char *line = console_getline();
-#else
-		char *line = rtt_console_getline();
-#endif
-		console_running = true;
+		// Todo Use events properly..
+		// uint32_t evts = k_event_wait(&console_events, EVT_CONSOLE_USB_CONNECTED, false, K_FOREVER);
+		// k_event_set_masked(&console_events, 0, EVT_CONSOLE_USB_CONNECTED);
+		if(usb_connected) {
+			if(!was_connected) {
+				#if USB_EXISTS
+					while (log_data_pending())
+						k_usleep(1);
+					k_msleep(100);
+					printk("*** " CONFIG_USB_DEVICE_MANUFACTURER " " CONFIG_USB_DEVICE_PRODUCT " ***\n");
+				#endif
+				printk(FW_STRING);
+				print_help();
+				was_connected = true;
+			}
+	#if USB_EXISTS
+			char *line = console_getline();
+	#else
+			char *line = rtt_console_getline();
+	#endif
 
-		char* argv[7] = {NULL}; // command and 4 args
-		size_t argc = parse_args(line, argv, ARRAY_SIZE(argv));
-		if(argc == 0)
-			continue;
-		if(argc > 0)
-			strtolower(argv[0]); // lower case the command
-		if(argc > 1)
-			strtolower(argv[1]); // lower case the first argument
-		// only care that the first words are matchable
+			char* argv[7] = {NULL}; // command and 4 args
+			size_t argc = parse_args(line, argv, ARRAY_SIZE(argv));
+			if(argc == 0)
+				continue;
+			if(argc > 0)
+				strtolower(argv[0]); // lower case the command
+			if(argc > 1)
+				strtolower(argv[1]); // lower case the first argument
+			// only care that the first words are matchable
 
-		if (strcmp(argv[0], command_help) == 0)
-		{
-			print_help();
-		}
-		else if (strcmp(argv[0], command_info) == 0)
-		{
-			print_info();
-		}
-		else if (strcmp(argv[0], command_uptime) == 0)
-		{
-			uint64_t uptime = k_uptime_ticks();
-			print_uptime(uptime, "Uptime");
-			print_uptime(uptime - retained->uptime_latest + retained->uptime_sum, "Accumulated");
-		}
-		else if (strcmp(argv[0], command_reboot) == 0)
-		{
-			sys_request_system_reboot(false);
-		}
-		else if (strcmp(argv[0], command_shutdown) == 0)
-		{
-			sys_request_system_silent_off(true);
-		}
-		else if (strcmp(argv[0], command_battery) == 0)
-		{
-			print_battery_tracker();
-		}
-		else if (strcmp(argv[0], command_scan) == 0)
-		{
-			sensor_request_scan(true);
-		}
-		else if (strcmp(argv[0], command_calibrate) == 0)
-		{
-			sensor_request_calibration();
-		}
-		else if (strcmp(argv[0], command_wake) == 0)
-		{
-			esb_set_tracker_state(FIND_DONGLE);
-		}
-		else if (strcmp(argv[0], command_6_side) == 0)
-		{
-			sensor_request_calibration_6_side();
-		}
-#if SENSOR_MAG_EXISTS
-		else if (strcmp(argv[0], command_mag) == 0)
-		{
-			sensor_calibration_clear_mag(NULL, true);
-		}
-#endif
-		else if (strcmp(argv[0], command_set) == 0)
-		{
-			if (argc != 3)
+			if (strcmp(argv[0], command_help) == 0)
 			{
-				printk("Invalid number of arguments\n");
-				continue;
+				print_help();
 			}
-			uint64_t addr = parse_u64(argv[1], 16);
-			uint64_t tracker_id = parse_u64(argv[2], 10);
-			uint8_t buf[17];
-			snprintk(buf, 17, "%016llx", addr);
-			if (addr != 0 && strcmp(buf, argv[1]) == 0)
-				pairing_set_pair(addr, tracker_id);
-			else
-				printk("Invalid address\n");
-		}
-		else if (strcmp(argv[0], command_ping) == 0)
-		{
-			if (argc != 3)
+			else if (strcmp(argv[0], command_info) == 0)
 			{
-				printk("Invalid number of arguments\n");
-				continue;
+				print_info();
 			}
-			uint64_t addr = parse_u64(argv[1], 16);
-			uint64_t channel = parse_u64(argv[2], 10);
-			printk("Sending PING to %012llx on channel %d\n", addr, (int) channel);
-			esb_ping(addr, channel);
-		}
-		else if (strcmp(argv[0], command_pair) == 0)
-		{
-			pairing_request_pair();
-		}
-		else if (strcmp(argv[0], command_clear) == 0)
-		{
-			pairing_clear_pair();
-		}
-#if DFU_EXISTS
-		else if (strcmp(argv[0], command_dfu) == 0)
-		{
-#if ADAFRUIT_BOOTLOADER
-			sys_request_system_dfu_uf2(false);
-#endif
-#if NRF5_BOOTLOADER
-			gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
-#endif
-		}
-#endif
-		else if (strcmp(argv[0], command_meow) == 0)
-		{
-			print_meow();
-		}
-		else if (strcmp(argv[0], command_led) == 0)
-		{
-			if (argc != 6)
+			else if (strcmp(argv[0], command_uptime) == 0)
 			{
-				printk("Invalid number of arguments\n");
-				continue;
+				uint64_t uptime = k_uptime_ticks();
+				print_uptime(uptime, "Uptime");
+				print_uptime(uptime - retained->uptime_latest + retained->uptime_sum, "Accumulated");
 			}
-			uint64_t r = parse_u64(argv[1], 16);
-			uint64_t g = parse_u64(argv[2], 16);
-			uint64_t b = parse_u64(argv[3], 16);
-			uint64_t br = parse_u64(argv[4], 16);
-			uint64_t timeout = parse_u64(argv[5], 16);
-			led_override(U_PATTERN_ON, r, g, b, br, timeout);
-		}
-		else if (strcmp(argv[0], command_reset_data) == 0)
-		{
-			if (argc != 2)
-				printk("Invalid number of arguments\n");
-			else if (strcmp(argv[1], command_reset_arg_zro) == 0)
-				sensor_calibration_clear(NULL, NULL, true);
-			else if (strcmp(argv[1], command_reset_arg_acc) == 0)
-				sensor_calibration_clear_6_side(NULL, true);
-#if SENSOR_MAG_EXISTS
-			else if (strcmp(argv[1], command_reset_arg_mag) == 0)
+			else if (strcmp(argv[0], command_reboot) == 0)
+			{
+				sys_request_system_reboot(false);
+			}
+			else if (strcmp(argv[0], command_shutdown) == 0)
+			{
+				sys_request_system_silent_off(true);
+			}
+			else if (strcmp(argv[0], command_battery) == 0)
+			{
+				print_battery_tracker();
+			}
+			else if (strcmp(argv[0], command_scan) == 0)
+			{
+				sensor_request_scan(true);
+			}
+			else if (strcmp(argv[0], command_calibrate) == 0)
+			{
+				sensor_request_calibration();
+			}
+			else if (strcmp(argv[0], command_wake) == 0)
+			{
+				esb_set_tracker_state(FIND_DONGLE);
+			}
+			else if (strcmp(argv[0], command_6_side) == 0)
+			{
+				sensor_request_calibration_6_side();
+			}
+	#if SENSOR_MAG_EXISTS
+			else if (strcmp(argv[0], command_mag) == 0)
+			{
 				sensor_calibration_clear_mag(NULL, true);
-#endif
-			else if (strcmp(argv[1], command_reset_arg_bat) == 0)
-				sys_reset_battery_tracker();
-			else if (strcmp(argv[1], command_reset_arg_all) == 0)
-				sys_clear();
-			else
-				printk("Invalid argument\n");
-		}
-		else if (strcmp(line, command_list_config) == 0)
-		{
-			uint16_t k = 0;
-			for (int i = 0; i < CONFIG_SETTINGS_COUNT; i++)
-			{
-				printk("Config %d:\n", i);
-				for (int j = 0; j < config_settings_count[i]; j++)
-				{
-					printk("%u: %s\n", k, config_settings_names[k]);
-					k++;
-				}
 			}
-		}
-		else if (strcmp(argv[0], command_write_config) == 0)
-		{
-			if (argc != 3)
+	#endif
+			else if (strcmp(argv[0], command_set) == 0)
 			{
-				printk("Invalid number of arguments\n");
-			}
-			else if (strcmp(argv[1], command_wr_arg_base64) == 0)
-			{
-				uint8_t *tmp = k_malloc(128);
-				uint16_t len = 0;
-				int err = base64_decode(tmp, 128, (size_t *)&len, argv[2], 172);
-				if (err)
+				if (argc != 3)
 				{
-					printk("Unable to decode input");
+					printk("Invalid number of arguments\n");
 					continue;
 				}
-				//printk("decode: %d, len %d\n", err, len);
-				memcpy(retained->settings, tmp, sizeof(retained->settings));
-				config_settings_init(); // reset any non-overridden values
-				sys_write(SETTINGS_ID, NULL, retained->settings, sizeof(retained->settings));
-				k_free(tmp);
-				printk("Updated config\n");
+				uint64_t addr = parse_u64(argv[1], 16);
+				uint64_t tracker_id = parse_u64(argv[2], 10);
+				uint8_t buf[17];
+				snprintk(buf, 17, "%016llx", addr);
+				if (addr != 0 && strcmp(buf, argv[1]) == 0)
+					pairing_set_pair(addr, tracker_id);
+				else
+					printk("Invalid address\n");
+			}
+			else if (strcmp(argv[0], command_ping) == 0)
+			{
+				if (argc != 3)
+				{
+					printk("Invalid number of arguments\n");
+					continue;
+				}
+				uint64_t addr = parse_u64(argv[1], 16);
+				uint64_t channel = parse_u64(argv[2], 10);
+				printk("Sending PING to %012llx on channel %d\n", addr, (int) channel);
+				esb_ping(addr, channel);
+			}
+			else if (strcmp(argv[0], command_pair) == 0)
+			{
+				pairing_request_pair();
+			}
+			else if (strcmp(argv[0], command_clear) == 0)
+			{
+				pairing_clear_pair();
+			}
+	#if DFU_EXISTS
+			else if (strcmp(argv[0], command_dfu) == 0)
+			{
+	#if ADAFRUIT_BOOTLOADER
+				sys_request_system_dfu_uf2(false);
+	#endif
+	#if NRF5_BOOTLOADER
+				gpio_pin_configure(gpio_dev, 19, GPIO_OUTPUT | GPIO_OUTPUT_INIT_LOW);
+	#endif
+			}
+	#endif
+			else if (strcmp(argv[0], command_meow) == 0)
+			{
+				print_meow();
+			}
+			else if (strcmp(argv[0], command_led) == 0)
+			{
+				if (argc != 6)
+				{
+					printk("Invalid number of arguments\n");
+					continue;
+				}
+				uint64_t r = parse_u64(argv[1], 16);
+				uint64_t g = parse_u64(argv[2], 16);
+				uint64_t b = parse_u64(argv[3], 16);
+				uint64_t br = parse_u64(argv[4], 16);
+				uint64_t timeout = parse_u64(argv[5], 16);
+				led_override(U_PATTERN_ON, r, g, b, br, timeout);
+			}
+			else if (strcmp(argv[0], command_reset_data) == 0)
+			{
+				if (argc != 2)
+					printk("Invalid number of arguments\n");
+				else if (strcmp(argv[1], command_reset_arg_zro) == 0)
+					sensor_calibration_clear(NULL, NULL, true);
+				else if (strcmp(argv[1], command_reset_arg_acc) == 0)
+					sensor_calibration_clear_6_side(NULL, true);
+	#if SENSOR_MAG_EXISTS
+				else if (strcmp(argv[1], command_reset_arg_mag) == 0)
+					sensor_calibration_clear_mag(NULL, true);
+	#endif
+				else if (strcmp(argv[1], command_reset_arg_bat) == 0)
+					sys_reset_battery_tracker();
+				else if (strcmp(argv[1], command_reset_arg_all) == 0)
+					sys_clear();
+				else
+					printk("Invalid argument\n");
+			}
+			else if (strcmp(line, command_list_config) == 0)
+			{
+				uint16_t k = 0;
+				for (int i = 0; i < CONFIG_SETTINGS_COUNT; i++)
+				{
+					printk("Config %d:\n", i);
+					for (int j = 0; j < config_settings_count[i]; j++)
+					{
+						printk("%u: %s\n", k, config_settings_names[k]);
+						k++;
+					}
+				}
+			}
+			else if (strcmp(argv[0], command_write_config) == 0)
+			{
+				if (argc != 3)
+				{
+					printk("Invalid number of arguments\n");
+				}
+				else if (strcmp(argv[1], command_wr_arg_base64) == 0)
+				{
+					uint8_t *tmp = k_malloc(128);
+					uint16_t len = 0;
+					int err = base64_decode(tmp, 128, (size_t *)&len, argv[2], 172);
+					if (err)
+					{
+						printk("Unable to decode input");
+						continue;
+					}
+					//printk("decode: %d, len %d\n", err, len);
+					memcpy(retained->settings, tmp, sizeof(retained->settings));
+					config_settings_init(); // reset any non-overridden values
+					sys_write(SETTINGS_ID, NULL, retained->settings, sizeof(retained->settings));
+					k_free(tmp);
+					printk("Updated config\n");
+				}
+				else
+				{
+					int32_t val = parse_i32(argv[2], 10);
+					parse_config_settings_write(argv[1], val);
+				}
+			}
+			else if (strcmp(line, command_read_config) == 0)
+			{
+				if (argc != 2)
+				{
+					printk("Invalid number of arguments\n");
+				}
+				else if (strcmp(argv[1], command_wr_arg_all) == 0)
+				{
+					parse_config_settings_read_all();
+				}
+				else if (strcmp(argv[1], command_wr_arg_base64) == 0)
+				{
+					uint8_t *tmp = k_malloc(173);
+					uint16_t len = 0;
+					base64_encode(tmp, 173, (size_t *)&len, retained->settings, 128);
+					//printk("encode: %d, len %d\n", err, len);
+					printk("%s\n", tmp);
+					k_free(tmp);
+				}
+				else
+				{
+					parse_config_settings_read(argv[1]);
+				}
+			}
+			else if (strcmp(line, command_reset_config) == 0)
+			{
+				if (argc != 2)
+				{
+					printk("Invalid number of arguments\n");
+				}
+				else if (strcmp(argv[1], command_wr_arg_all) == 0)
+				{
+					config_settings_reset_all();
+				}
+				else
+				{
+					if (!parse_config_settings_reset(argv[1]))
+						printk("Reset config: %s\n", argv[1]);
+				}
+			}
+			else if (strcmp(line, command_nvs) == 0)
+			{
+				sys_nvs_stats();
 			}
 			else
 			{
-				int32_t val = parse_i32(argv[2], 10);
-				parse_config_settings_write(argv[1], val);
+				printk("Unknown command\n");
 			}
-		}
-		else if (strcmp(line, command_read_config) == 0)
-		{
-			if (argc != 2)
-			{
-				printk("Invalid number of arguments\n");
-			}
-			else if (strcmp(argv[1], command_wr_arg_all) == 0)
-			{
-				parse_config_settings_read_all();
-			}
-			else if (strcmp(argv[1], command_wr_arg_base64) == 0)
-			{
-				uint8_t *tmp = k_malloc(173);
-				uint16_t len = 0;
-				base64_encode(tmp, 173, (size_t *)&len, retained->settings, 128);
-				//printk("encode: %d, len %d\n", err, len);
-				printk("%s\n", tmp);
-				k_free(tmp);
-			}
-			else
-			{
-				parse_config_settings_read(argv[1]);
-			}
-		}
-		else if (strcmp(line, command_reset_config) == 0)
-		{
-			if (argc != 2)
-			{
-				printk("Invalid number of arguments\n");
-			}
-			else if (strcmp(argv[1], command_wr_arg_all) == 0)
-			{
-				config_settings_reset_all();
-			}
-			else
-			{
-				if (!parse_config_settings_reset(argv[1]))
-					printk("Reset config: %s\n", argv[1]);
-			}
-		}
-		else if (strcmp(line, command_nvs) == 0)
-		{
-			sys_nvs_stats();
-		}
-		else
-		{
-			printk("Unknown command\n");
+		} else {
+			was_connected = false;
+			k_msleep(10);
 		}
 	}
 }
