@@ -69,7 +69,8 @@ Honeywell
 -HMC5883L:1E,0A,48
 QST Corporation
 -QMC5883L:0D,0D,FF
--QMC6309:7C,00,90
+*QMC6309:7C,00,90
+*QMC6309H:0C,00,90
 -QMC6310:1C/3C,00,80
 AshaiKASEI
 -AK8963:0C/0D/0E/0F,00,48 // there is a device information register, datasheet does not specify the value. check AK09916 first
@@ -134,6 +135,7 @@ enum dev_mag {
 	MAG_HMC5883L,
 	MAG_QMC5883L,
 	MAG_QMC6309,
+	MAG_QMC6309H,
 	MAG_QMC6310,
 	MAG_AK8963,
 	MAG_AK09916,

@@ -5,8 +5,6 @@
 #include "QMC6309.h"
 #include "sensor/sensor_none.h"
 
-// https://www.lcsc.com/datasheet/lcsc_datasheet_2410121623_QST-QMC6309_C5439871.pdf
-
 #define QMC6309_OUTX_L_REG 0x01
 
 // Status register {DRDY:1;OVFL:1;...}
@@ -61,10 +59,10 @@
 
 static const float sensitivity = 1 / 4000.0f; // ~0.25 mgauss/LSB @ 8G range -> ~0.00025 G/LSB
 
-static uint8_t last_state = 0xff;
-static bool lastOvfl = false;
-static int64_t oneshot_trigger_time = 0;
-static float last_real_time = 0.0f;
+uint8_t last_state = 0xff;
+bool lastOvfl = false;
+int64_t oneshot_trigger_time = 0;
+float last_real_time = 0.0f;
 
 LOG_MODULE_REGISTER(QMC6309, LOG_LEVEL_INF);
 
