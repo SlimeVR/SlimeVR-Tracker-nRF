@@ -496,7 +496,7 @@ void connection_packet_received(uint8_t *data, uint8_t length)
 		return;
 	}
 	// TODO Check sequence for packet loss statistics
-	switch (data[3])
+	switch (data[1])
 	{
 	case ESB_PACKET_LED_CONTROL:
 		connection_led_control(data, length);
