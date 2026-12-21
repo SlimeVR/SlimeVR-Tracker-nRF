@@ -44,6 +44,7 @@
 #include "mag/LIS3MDL.h"
 #include "mag/MMC5983MA.h"
 #include "mag/QMC6309.h"
+#include "mag/QMC6309H.h"
 
 #include "scan.h"
 #include "scan_spi.h"
@@ -119,6 +120,7 @@ const char *dev_mag_names[] = {
 	"HMC5883L",
 	"QMC5883L",
 	"QMC6309",
+	"QMC6309H",
 	"QMC6310",
 	"AK8963",
 	"AK09916",
@@ -141,6 +143,7 @@ const sensor_mag_t *sensor_mags[] = {
 	&sensor_mag_none, // HMC5883 will not implement, too low quality
 	&sensor_mag_none, // QMC5883 not implemented
 	&sensor_mag_qmc6309,
+	&sensor_mag_qmc6309h,
 	&sensor_mag_none, // QMC6310
 	&sensor_mag_none, // AK8963
 	&sensor_mag_none, // AK09916
@@ -197,7 +200,7 @@ const uint8_t i2c_dev_mag_reg[] = {
 };
 const uint8_t i2c_dev_mag_id[] = {
 	2,	0x09,0xA3, // reg 0x01
-	2,	0x08,0x48, // reg 0x00
+	3,	0x08,0x48,0x90, // reg 0x00
 	1,	0xA3, // reg 0x01
 	2,	0x08,0x48, // reg 0x00
 	1,	0xFF, // reg 0x0D
@@ -219,7 +222,7 @@ const uint8_t i2c_dev_mag_id[] = {
 };
 const int i2c_dev_mag[] = {
 	MAG_AK09916, MAG_AK09940,
-	MAG_IST8308, MAG_AK8963,
+	MAG_IST8308, MAG_AK8963, MAG_QMC6309H,
 	MAG_AK09940,
 	MAG_IST8308, MAG_AK8963,
 	MAG_QMC5883L,
