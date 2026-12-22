@@ -30,7 +30,13 @@ static float fifo_multiplier = 0;
 static uint8_t ext_mode = SENSOR_EXT_MODE_OFF;
 static uint8_t ext_addr = 0xFF; // 0xFF = unknown, force DEV_PROFILE write
 static uint8_t ext_reg = 0xFF;
-static const sensor_mag_t *ext_mag = NULL;
+static const sensor_mag_t *ext_mag = NULL; // set when the FIFO read also collects the magnetometer
+static uint8_t ext_mag_addr = 0;
+static int64_t ext_mag_interval = 0; // ms between magnetometer reads
+static int64_t ext_mag_start_time = 0;
+static bool ext_mag_pending = false; // a read was started and not collected yet
+static bool ext_mag_failed = false; // only log the first of consecutive failures
+#define I2CM_TIMEOUT_MS 10
 
 LOG_MODULE_REGISTER(ICM45686, LOG_LEVEL_DBG);
 
@@ -82,6 +88,9 @@ void icm45_shutdown(void)
 {
 	last_accel_odr = 0xff; // reset last odr
 	last_gyro_odr = 0xff; // reset last odr
+	if (ext_mag_pending)
+		k_msleep(1); // do not cut off a running aux transfer, it takes ~250us
+	ext_mag_pending = false;
 	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_REG_MISC2, 0x02);
 	// soft reset clears AUX override and I2CM DEV_PROFILE registers, drop cached ext state so it is rewritten
 	ext_mode = SENSOR_EXT_MODE_OFF;
@@ -297,6 +306,13 @@ uint8_t icm45_setup_WOM(void) // TODO: check if working
 	return NRF_GPIO_PIN_PULLUP << 4 | NRF_GPIO_PIN_SENSE_LOW; // active low
 }
 
+// Minimum gap between IREG accesses is 4us. Do not sleep here, k_usleep(4) takes ~100us (kernel tick is ~30us)
+// and one magnetometer read needs a few dozen accesses.
+static inline void icm45_ireg_wait(void)
+{
+	k_busy_wait(5);
+}
+
 int icm45_bank_write(const uint8_t bank, const uint8_t reg, const uint8_t *buf, uint32_t num_bytes)
 {
 	if (num_bytes == 0)
@@ -311,12 +327,12 @@ int icm45_bank_write(const uint8_t bank, const uint8_t reg, const uint8_t *buf, 
 	ireg_buf[1] = reg;
 	ireg_buf[2] = buf[0];
 	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 3);
-	k_usleep(4);
+	icm45_ireg_wait();
 
 	for (uint32_t i = 1; i < num_bytes; i++)
 	{
 		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_DATA, buf[i]);
-		k_usleep(4);
+		icm45_ireg_wait();
 	}
 
 	return err;
@@ -340,12 +356,12 @@ int icm45_bank_read(const uint8_t bank, const uint8_t reg, uint8_t *buf, uint32_
 	ireg_buf[0] = bank;
 	ireg_buf[1] = reg;
 	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_ADDR_15_8, ireg_buf, 2);
-	k_usleep(4);
+	icm45_ireg_wait();
 
 	for (uint32_t i = 0; i < num_bytes; i++)
 	{
 		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IREG_DATA, &buf[i]);
-		k_usleep(4);
+		icm45_ireg_wait();
 	}
 	return err;
 }
@@ -374,9 +390,81 @@ int icm45_ext_addr_set(const uint8_t addr, const uint8_t reg) {
 	return err;
 }
 
+// Wait for the aux transfer to finish, returns 0 if it was successful
+static int icm45_i2cm_wait(void)
+{
+	uint8_t status = 0;
+	int err = 0;
+	int64_t timeout = k_uptime_get() + I2CM_TIMEOUT_MS;
+	do
+	{
+		k_usleep(100); // shortest transfer is ~100us, also gives the I2CM time to start before the first status read
+		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &status);
+	} while (((status & 0x01) || status == 0) && k_uptime_get() < timeout); // busy, or not started yet
+
+	if (status != 0x02) // Not (just) "done"
+	{
+		LOG_ERR("I2CM error: %02x", status);
+		return -1;
+	}
+
+	uint8_t dev_status = 0;
+	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_EXT_DEV_STATUS, &dev_status);
+	if (dev_status & 0x01) // nack
+		return -1;
+	return err;
+}
+
+// A blocking transfer must not start while a magnetometer read is still running
+static void icm45_ext_mag_finish(void)
+{
+	if (ext_mag_pending)
+		icm45_i2cm_wait();
+	ext_mag_pending = false;
+}
+
+// Start a magnetometer read without waiting for it
+static void icm45_ext_mag_start(void)
+{
+	int err = icm45_ext_addr_set(ext_mag_addr, ext_mag->ext_burst_reg);
+	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x90 | (ext_mag->ext_burst + ext_mag->ext_dummy_bytes)); // Last transaction, channel 0, read with register specified
+	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x01); // No restarts, fast mode, start transaction
+	ext_mag_start_time = k_uptime_get();
+	ext_mag_pending = !err;
+	if (err)
+		LOG_ERR("Communication error");
+}
+
+// Collect a magnetometer read started earlier, returns true if buf was filled. Never waits, checks again on the next call if it is not done.
+static bool icm45_ext_mag_collect(uint8_t *buf)
+{
+	uint8_t status = 0;
+	uint8_t dev_status = 0;
+	int err = icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &status);
+	if (!err && ((status & 0x01) || status == 0) && k_uptime_get() - ext_mag_start_time <= I2CM_TIMEOUT_MS)
+		return false;
+	ext_mag_pending = false;
+	if (!err && status == 0x02)
+		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_EXT_DEV_STATUS, &dev_status);
+	if (err || status != 0x02 || (dev_status & 0x01))
+	{
+		if (!ext_mag_failed)
+			LOG_WRN("Magnetometer read failed (I2CM status: %02x, device status: %02x)", status, dev_status);
+		ext_mag_failed = true;
+		return false;
+	}
+	uint8_t raw[15];
+	err |= icm45_bank_read(ICM45686_IPREG_TOP1, ICM45686_I2CM_RD_DATA_0, raw, ext_mag->ext_burst + ext_mag->ext_dummy_bytes);
+	if (err)
+		return false;
+	memcpy(buf, &raw[ext_mag->ext_dummy_bytes], ext_mag->ext_burst);
+	ext_mag_failed = false;
+	return true;
+}
+
 int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 {
-	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY) {
+	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY && ext_mode != SENSOR_EXT_MODE_I2CM_AUTONOMOUS) {
 		LOG_ERR("Sensor not in correct mode to perform ext write: %d", ext_mode);
 	}
 
@@ -386,33 +474,15 @@ int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 		return -1;
 	}
 
+	icm45_ext_mag_finish();
 	int err = icm45_ext_addr_set(addr, ext_reg);
 
 	err |= icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_I2CM_WR_DATA_0, buf, num_bytes);
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x80 + num_bytes); // Last transaction, channel 0, write num_bytes bytes
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x01); // No restarts, fast mode, start transaction
 
-	uint8_t last_status = 0;
-	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	int64_t i2cm_timeout = k_uptime_get() + 10;
-	while ((last_status & 0x01) && k_uptime_get() < i2cm_timeout) // I2CM busy
-	{
-		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	}
-
-	if (last_status != 0x02) // Not (just) "done"
-	{
-		LOG_ERR("I2CM error: %02x", last_status);
+	if (icm45_i2cm_wait())
 		return -1;
-	}
-
-	uint8_t dev_status;
-	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_EXT_DEV_STATUS, &dev_status);
-
-	if (dev_status & 0x01) {
-		// Maybe log the nack?
-		return -1;
-	}
 
 	return err;
 }
@@ -424,36 +494,18 @@ int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t nu
 		return -1;
 	}
 
-	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY) {
+	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY && ext_mode != SENSOR_EXT_MODE_I2CM_AUTONOMOUS) {
 		LOG_ERR("Sensor not in correct mode to perform ext write read: %d", ext_mode);
 	}
 
+	icm45_ext_mag_finish();
 	int err = icm45_ext_addr_set(addr, write_buf[0]);
 
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x90 + num_read); // Last transaction, channel 0, read num_read bytes with register specified
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x01); // No restarts, fast mode, start transaction
 
-	uint8_t last_status = 0;
-	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	int64_t i2cm_timeout = k_uptime_get() + 10;
-	while ((last_status & 0x01) && k_uptime_get() < i2cm_timeout) // I2CM busy
-	{
-		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	}
-
-	if (last_status != 0x02) // Not (just) "done"
-	{
-		LOG_ERR("I2CM error: %02x", last_status);
+	if (icm45_i2cm_wait())
 		return -1;
-	}
-
-	uint8_t dev_status;
-	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_EXT_DEV_STATUS, &dev_status);
-
-	if (dev_status & 0x01) {
-		// Maybe log the nack?
-		return -1;
-	}
 
 	err |= icm45_bank_read(ICM45686_IPREG_TOP1, ICM45686_I2CM_RD_DATA_0, read_buf, num_read);
 
@@ -462,6 +514,7 @@ int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t nu
 
 int icm45_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_addr) {
 	int err = 0;
+	icm45_ext_mag_finish();
 	ext_mag = NULL; // only autonomous mode will set this
 
 	switch (mode) {
@@ -481,45 +534,24 @@ int icm45_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag
 			break;
 
 		case SENSOR_EXT_MODE_I2CM_AUTONOMOUS:
-			return -1; // autonomous I2CM stops INT1 with QMC6309 (no sensor data); use manual reads like LSM6DSV
-			ext_mag = mag;
+		{
+			// The I2CM can repeat a read on its own (EXT_ODR), but with QMC6309 that stops INT1 and all sensor data with it.
+			// Instead icm45_data_read starts single reads and collects each one on a later call, so the sensor loop never waits for the aux bus.
+			// The magnetometer is polled at twice its rate, unchanged data is dropped by the caller.
 			const uint8_t total_bytes = mag->ext_burst + mag->ext_dummy_bytes;
-			if (total_bytes > 15) {
-				return -1; // not supported (for now)
-			}
-
-			// we're going to do periodic burst read of length defined by mag starting from ext_burst_reg
-			// not asking IMU to put that data info FIFO, as we would lose hi-res mode
+			ext_mag_interval = mag->get_odr() * 1000 / 2;
+			if (mag->ext_burst == 0 || total_bytes > 15 || mag->ext_burst > PACKET_SIZE - 1 || ext_mag_interval <= 0)
+				return -1; // not supported, use manual reads
 
 			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x17); // AUX1_ENABLE=1 AUX1_MODE=I2CM
-			err |= icm45_ext_addr_set(mag_addr, mag->ext_burst_reg);
-			// prepare transaction that will be repeated periodically
-			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x90 | total_bytes); // read operation with register address, ch 0, endflag_0=1
-			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x40); // allow restarts, fast mode
-
-			// the following lines would put data in fifo, resulting in lost of hi-res mode. Also, fifo read function is not prepared for that
-			//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG4, (total_bytes > 6 ? 1 : 0)); // set FIFO_ES0_6B_9B
-			//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG3, 0x1f); // everything like on _init, with FIFO_ES0_EN=1
-
-			const float ext_intervals[] = {1.0f/3.125f, 1.0f/6.25f, 1.0f/12.5f, 1.0f/25, 1.0f/50, 1.0f/100, 1.0f/200, 1.0f/400};
-			const uint8_t ext_odr[] = {EXT_ODR_3_125Hz, EXT_ODR_6_25Hz, EXT_ODR_12_5Hz, EXT_ODR_25Hz, EXT_ODR_50Hz, EXT_ODR_100Hz, EXT_ODR_200Hz, EXT_ODR_400Hz};
-
-			// select odr that is just higher or equal to mag odr, we might consider higher value
-			const float mag_odr = mag->get_odr();
-			size_t sel_odr;
-
-			for (sel_odr = 0; sel_odr<sizeof(ext_intervals)/sizeof(ext_intervals[0]); sel_odr++)
-			{
-				if (ext_intervals[sel_odr] <= mag_odr) break;
+			if (!err) {
+				ext_mag = mag;
+				ext_mag_addr = mag_addr;
+				ext_mag_start_time = 0;
+				ext_mag_failed = false;
 			}
-
-			// this is apparently needed https://github.com/tdk-invn-oss/motion.arduino.ICM45686/blob/main/src/ICM45686.cpp#L859
-			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_INT_I2CM_SOURCE, INT_STATUS_I2CM_SMC_EXT_ODR_EN);
-
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_DMP_EXT_SEN_ODR_CFG, EXT_SENSOR_EN | (ext_odr[sel_odr] << EXT_ODR_OFFSET));
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG1, INT1_STATUS_I2CM_DONE);
-
 			break;
+		}
 	}
 
 	if (err) {
@@ -539,27 +571,6 @@ uint16_t icm45_data_read(uint8_t *data, uint16_t len)
 
 	uint8_t int1_status[2] = {0};
 	err = ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_STATUS0, int1_status, 2);
-
-	if (ext_mag)
-	{
-		// we have aux mag working in autonomous mode
-		if (int1_status[1] & INT1_STATUS_I2CM_DONE)
-		{
-			// i2c master finished transfer, that means we have data for mag
-			if (len >= PACKET_SIZE) {
-				data[0] = 0x70; // magic tag for mag entry
-				// put data as fifo entry
-				err |= icm45_bank_read(ICM45686_IPREG_TOP1, ICM45686_I2CM_RD_DATA_0 + ext_mag->ext_dummy_bytes, &data[1], ext_mag->ext_burst + ext_mag->ext_dummy_bytes);
-
-				data += PACKET_SIZE;
-				len -= PACKET_SIZE;
-				total++;
-			}
-			else {
-				LOG_WRN("Cannot read mag data, as buffer is too small: %d bytes", len);
-			}
-		}
-	}
 
 	if (int1_status[0] & INT1_STATUS_FIFO_THS) {
 		uint8_t rawCount[2] = {0};
@@ -584,7 +595,21 @@ uint16_t icm45_data_read(uint8_t *data, uint16_t len)
 			LOG_ERR("Communication error");
 
 		total += packets;
+
+		// only together with IMU data, so the caller still notices when the FIFO stops
+		if (ext_mag && ext_mag_pending && packets > 0 && packets < limit)
+		{
+			uint8_t *entry = &data[packets * PACKET_SIZE];
+			if (icm45_ext_mag_collect(&entry[1]))
+			{
+				entry[0] = 0x70; // magic tag for mag entry
+				total++;
+			}
+		}
 	}
+
+	if (ext_mag && !ext_mag_pending && k_uptime_get() - ext_mag_start_time >= ext_mag_interval)
+		icm45_ext_mag_start();
 
 	return total;
 }
