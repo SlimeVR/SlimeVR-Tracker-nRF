@@ -56,26 +56,6 @@ void connection_motion_ack(uint8_t packet_sequence);
 #define ESB_PACKET_HELLO 50
 #define ESB_PACKET_LED_CONTROL 52
 
-struct packet_t
-{
-	uint8_t length;
-	uint8_t data[ESB_PACKET_MAX_SIZE];
-};
-
-typedef struct __attribute__((packed))
-{
-	uint8_t sequence;
-	uint8_t packet_id;
-	uint8_t tracker_id;
-	uint8_t sensor_id;
-	enum user_led_pattern pattern;
-	uint8_t r;
-	uint8_t g;
-	uint8_t b;
-	uint8_t brightness;
-	uint16_t timeout;
-} packet_led_control_t;
-
 enum __attribute__((__packed__)) server_type_t
 {
 	SERVER_UNKNOWN = 0,

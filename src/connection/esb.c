@@ -38,6 +38,7 @@
 #include "system/clocks.h"
 #include "pairing.h"
 #include "events.h"
+#include "interface.h"
 
 #define ALLOW_RETRANSMIT true
 #define TX_ERROR_THRESHOLD 100
@@ -66,6 +67,7 @@ static const uint8_t discovery_addr_prefix[8] = {0xFE, 0xFF, 0x29, 0x27, 0x09, 0
 
 static uint8_t base_addr_0[4], base_addr_1[4], addr_prefix[8] = {0};
 
+static bool protocol_negociated = false;
 static bool esb_initialized = false;
 static bool esb_tx = false;
 static bool esb_advertise = false;
@@ -284,10 +286,24 @@ void event_handler(struct esb_evt const *event)
 					LOG_WRN("Unknown control packet %d received", rx_payload.data[2]);
 				}
 			}
-
+			// TODO: Maybe there is a better way to handle interface registering
+			else if (rx_payload.pipe == 1 && packet_id == 50 && !protocol_negociated)
+			{
+				protocol_negociated = negociate_protocol(rx_payload.data, rx_payload.length);
+			}
 			else if (rx_payload.pipe == 1 && packet_id > 7)
 			{
-				protocolv3_connection_packet_received(rx_payload.data, rx_payload.length);
+				if (!protocol_negociated)
+				{
+					negociate_protocol(rx_payload.data, rx_payload.length);
+				}
+				process_packet(rx_payload.data, rx_payload.length);
+			}
+			// No Hello packet received, assume protocol is V2
+			else
+			{
+				if (connection_interface_register_connection(P_VERSION_LEGACY_2))
+					;
 			}
 			last_received_packet = k_uptime_get();
 			connection_motion_ack(packet_number);
@@ -753,7 +769,11 @@ static void esb_thread(void)
 			{
 				set_status(SYS_STATUS_CONNECTION_ERROR, false);
 			}
-			if (!connection_process())
+			if (!protocol_negociated)
+			{
+				connection_interface_register_connection(P_VERSION_LEGACY_2);
+			}
+			if (!queue_packet())
 			{
 				clocks_stop();
 			}

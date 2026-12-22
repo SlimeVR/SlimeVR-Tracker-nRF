@@ -2,6 +2,22 @@
 
 #include "connection.h"
 #include "sensor/sensor.h"
+#include "interface.h"
+
+void send_sensor_data(void);
+void send_tracker_state(void);
+void send_config(void);
+void receive_server_data(void);
+bool protocol_v3_process_packet(uint8_t data, uint8_t length);
+void update_sensor_data(float *q, float *a, int64_t data_time, uint8_t current_sensor_position);
+void update_sensor_mag(float *m);
+void update_sensor_temp(float temp);
+void update_sensor_timeout_time(int64_t timeout);
+void update_battery(bool battery_available, bool plugged, bool charged, uint32_t battery_pptt, int battery_mV);
+void update_status(int status);
+void update_button(int button);
+void set_shutdown(void);
+bool queue_packet(void);
 
 void protocolv3_connection_packet_received(uint8_t *data, uint8_t length);
 
@@ -10,7 +26,7 @@ void procolv3_rssi();
 void protocolv3_full_precision_rotiation();
 void protocolv3_full_precision_acceleration();
 void protocolv3_full_precision_magnetometer();
-void protocolv3_full_precision_rotation_with_sensor_id();
+void protocolv3_full_precision_rotation_with_sensor_id(uint8_t sensor_id, float *sensor_q);
 void protocolv3_full_precision_acceleration_with_sensor_id();
 void protocolv3_full_precision_magnetometer_with_sensor_id();
 void protocolv3_device_info(uint8_t sensors_numbers);
@@ -65,6 +81,20 @@ typedef enum
 
 typedef struct __attribute__((packed))
 {
+    uint8_t sequence;
+    uint8_t packet_id;
+    uint8_t tracker_id;
+    uint8_t sensor_id;
+    enum user_led_pattern pattern;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t brightness;
+    uint16_t timeout;
+} packet_led_control_t;
+
+typedef struct __attribute__((packed))
+{
     uint8_t seq;
     uint8_t packet_id;
     uint8_t tracker_id;
@@ -104,3 +134,14 @@ typedef struct __attribute__((packed))
     uint16_t target_tps;
     uint8_t _reserved; // Reserved
 } packet_sensor_info_t;
+
+typedef struct __attribute__((packed))
+{
+    uint8_t packet_id;
+    uint8_t tracker_id;
+    uint8_t sensor_id;
+    int16_t fixed15_x;
+    int16_t fixed15_y;
+    int16_t fixed15_z;
+    int16_t fixed15_q;
+} packet_full_precision_rotation_with_sensor_id_t;

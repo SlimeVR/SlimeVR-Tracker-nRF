@@ -5,6 +5,23 @@
 
 LOG_MODULE_REGISTER(protocolv3, LOG_LEVEL_INF);
 
+const connection_interface protocol_v3_interface = {
+    .send_sensor_data = send_sensor_data,
+    .send_tracker_state = send_tracker_state,
+    .send_config = send_config,
+    .receive_server_data = receive_server_data,
+    .process_packet = protocol_v3_process_packet,
+    .update_sensor_data = update_sensor_data,
+    .update_sensor_mag = update_sensor_mag,
+    .update_sensor_temp = update_sensor_temp,
+    .update_sensor_timeout_time = update_sensor_timeout_time,
+    .update_battery = update_battery,
+    .update_status = update_status,
+    .update_button = update_button,
+    .set_shutdown = set_shutdown,
+    .queue_packet = queue_packet,
+};
+
 uint8_t server_protocol;
 
 uint8_t tracker_id;
@@ -15,37 +32,45 @@ protocolv3_packets_server_tracker packet_server_tracker;
 /* Start of packets Tracker -> Server*/
 void procolv3_rssi()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_rotiation()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_acceleration()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_magnetometer()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
-void protocolv3_full_precision_rotation_with_sensor_id()
+void protocolv3_full_precision_rotation_with_sensor_id(uint8_t sensor_id, float *sensor_q)
 {
-    LOG_DBG("Not implemented yet!");
-    return;
+    packet_full_precision_rotation_with_sensor_id_t full_precision_rotation_with_sensor_id = {
+        .packet_id = v3_full_precision_rotation_with_sensor_id,
+        .tracker_id = connection_get_id(),
+        .sensor_id = sensor_id,
+        .fixed15_x = TO_FIXED_15(sensor_q[1]),
+        .fixed15_y = TO_FIXED_15(sensor_q[2]),
+        .fixed15_z = TO_FIXED_15(sensor_q[3]),
+        .fixed15_q = TO_FIXED_15(sensor_q[0]),
+    };
+    connection_queue_packet((uint8_t *)&full_precision_rotation_with_sensor_id, sizeof(full_precision_rotation_with_sensor_id));
 }
 void protocolv3_full_precision_acceleration_with_sensor_id()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_magnetometer_with_sensor_id()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_device_info(uint8_t sensors_numbers)
@@ -71,7 +96,7 @@ void protocolv3_device_info(uint8_t sensors_numbers)
 }
 void protocolv3_custom_board_id()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_sensor_info(sensor_dev_t sensor)
@@ -94,42 +119,42 @@ void protocolv3_sensor_info(sensor_dev_t sensor)
 }
 void protocolv3_device_state()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_sleep_or_power_off_timeout()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_button_state()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_config()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_rotation_with_sensor_id_and_imu_timestamp()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_acceleration_with_sensor_id_and_imu_timestamp()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_full_precision_magnetometer_with_sensor_id_and_imu_timestamp()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_time_sync()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 /* End of Tracker -> Server Packets */
@@ -156,12 +181,12 @@ void protocolv3_hello(uint8_t *data, uint8_t length)
 }
 void protocolv3_change_state()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 void protocolv3_led_control()
 {
-    LOG_DBG("Not implemented yet!");
+    LOG_ERR("Not implemented yet!");
     return;
 }
 
@@ -182,4 +207,10 @@ void protocolv3_connection_packet_received(uint8_t *data, uint8_t length)
     default:
         LOG_DBG("Unhandled packet received packet ID: %d", data[3]);
     }
+}
+
+bool protocol_v3_process_packet(uint8_t data, uint8_t legnth)
+{
+    LOG_INF("Handle packets");
+    return true;
 }
