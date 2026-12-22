@@ -32,3 +32,26 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/crc.h>
+
+LOG_MODULE_REGISTER(connection, LOG_LEVEL_INF);
+struct k_msgq send_packets;
+
+K_MSGQ_DEFINE(send_packets, sizeof(struct packet_t), 10, 1);
+
+void connection_queue_packet(uint8_t *data, uint8_t length)
+{
+	if (length > sizeof(((struct packet_t *)0)->data))
+	{
+		LOG_ERR("Trying too queue too large packet: %d, packet id %d", length, data[0]);
+	}
+	struct packet_t packet;
+	packet.length = length;
+	memcpy(&packet.data, data, length);
+	k_msgq_put(&send_packets, &packet, K_NO_WAIT);
+}
+
+void connection_motion_ack(uint8_t packet_sequence)
+{
+
+	// TODO Check if this sequence is from motion
+}

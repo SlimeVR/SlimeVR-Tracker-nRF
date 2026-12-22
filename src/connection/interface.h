@@ -2,14 +2,14 @@
 
 #include "connection.h"
 
-bool negociate_protocol(uint8_t data, uint8_t length);
+bool negociate_protocol(uint8_t *data, uint8_t length);
 bool connection_interface_register_connection(enum esb_prtocol_version_t protocol_version);
 
 void send_sensor_data(void);
 void send_tracker_state(void);
 void send_config(void);
 void receive_server_data(void);
-bool process_packet(uint8_t data, uint8_t length);
+bool process_packet(uint8_t *data, uint8_t length);
 void update_sensor_data(float *q, float *a, int64_t data_time, uint8_t current_sensor_position);
 void update_sensor_mag(float *m);
 void update_sensor_temp(float temp);
@@ -26,7 +26,7 @@ typedef struct
     void (*send_tracker_state)(void);
     void (*send_config)(void);
     void (*receive_server_data)(void);
-    bool (*process_packet)(uint8_t data, uint8_t length);
+    bool (*process_packet)(uint8_t *data, uint8_t length);
     void (*update_sensor_data)(float *q, float *a, int64_t data_time, uint8_t current_sensor_position);
     void (*update_sensor_mag)(float *m);
     void (*update_sensor_temp)(float temp);

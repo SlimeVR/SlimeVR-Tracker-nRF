@@ -912,15 +912,15 @@ static void sensor_thread(void)
             read_mags();
             break;
         }
-        int events = wait_event(CONNECTED_TO_DONGLE, false, K_FOREVER);
-        if (events & CONNECTED_TO_DONGLE)
-        {
-            LOG_INF("Sending Sensor info");
+        // int events = wait_event(CONNECTED_TO_DONGLE, false, K_FOREVER);
+        // if (events & CONNECTED_TO_DONGLE)
+        // {
+        //     LOG_INF("Sending Sensor info");
 
-            for (int i = 0; i < 16; i++)
-            {
-                protocolv3_sensor_info(connected_sensors[i]);
-            }
-        }
+        //     for (int i = 0; i < 16; i++)
+        //     {
+        //         protocolv3_sensor_info(connected_sensors[i]);
+        //     }
+        // }
     }
 }

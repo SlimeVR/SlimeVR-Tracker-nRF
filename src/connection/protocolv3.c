@@ -19,7 +19,7 @@ const connection_interface protocol_v3_interface = {
     .update_status = update_status,
     .update_button = update_button,
     .set_shutdown = set_shutdown,
-    .queue_packet = queue_packet,
+    .queue_packet = protocol_v3_process_packet,
 };
 
 uint8_t server_protocol;
@@ -209,8 +209,8 @@ void protocolv3_connection_packet_received(uint8_t *data, uint8_t length)
     }
 }
 
-bool protocol_v3_process_packet(uint8_t data, uint8_t legnth)
+bool protocol_v3_process_packet(uint8_t *data, uint8_t length)
 {
-    LOG_INF("Handle packets");
+    protocolv3_connection_packet_received(data, length);
     return true;
 }

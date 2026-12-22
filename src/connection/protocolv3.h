@@ -8,7 +8,7 @@ void send_sensor_data(void);
 void send_tracker_state(void);
 void send_config(void);
 void receive_server_data(void);
-bool protocol_v3_process_packet(uint8_t data, uint8_t length);
+bool protocol_v3_process_packet(uint8_t *data, uint8_t length);
 void update_sensor_data(float *q, float *a, int64_t data_time, uint8_t current_sensor_position);
 void update_sensor_mag(float *m);
 void update_sensor_temp(float temp);
@@ -17,7 +17,7 @@ void update_battery(bool battery_available, bool plugged, bool charged, uint32_t
 void update_status(int status);
 void update_button(int button);
 void set_shutdown(void);
-bool queue_packet(void);
+bool protocol_v3_process_packet(uint8_t *data, uint8_t length);
 
 void protocolv3_connection_packet_received(uint8_t *data, uint8_t length);
 

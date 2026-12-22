@@ -27,6 +27,8 @@
 #include "../sensor/sensor_position.h"
 #include "../sensor/sensor.h"
 
+extern struct k_msgq send_packets;
+
 void connection_clocks_request_stop(void);
 
 uint8_t connection_get_id(void);
@@ -42,10 +44,7 @@ void connection_update_status(int status);
 void connection_update_button(int button);
 void connection_queue_packet(uint8_t *data, uint8_t length);
 void connection_set_shutdown(void);
-
-bool connection_process(void);
-
-void connection_packet_received(uint8_t *data, uint8_t length);
+void connection_queue_packet(uint8_t *data, uint8_t length);
 
 void connection_motion_ack(uint8_t packet_sequence);
 

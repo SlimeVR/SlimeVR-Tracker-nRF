@@ -39,9 +39,6 @@ static uint8_t raw_data_buffer[ESB_PACKET_MAX_SIZE] = {0};
 static uint8_t *data_buffer = &raw_data_buffer[1];
 static uint8_t data_buffer_position = 0;
 
-struct k_msgq send_packets;
-K_MSGQ_DEFINE(send_packets, sizeof(struct packet_t), 10, 1);
-
 static int64_t last_data_time = 0;
 static uint8_t packet_sequence = 0;
 bool allow_packet_bundling = false; // Can only be used with new server and dongle
@@ -167,18 +164,6 @@ void connection_set_shutdown(void)
     shutdown = true;
 }
 
-void connection_queue_packet(uint8_t *data, uint8_t length)
-{
-    if (length > sizeof(((struct packet_t *)0)->data))
-    {
-        LOG_ERR("Trying too queue too large packet: %d, packet id %d", length, data[0]);
-    }
-    struct packet_t packet;
-    packet.length = length;
-    memcpy(&packet.data, data, length);
-    k_msgq_put(&send_packets, &packet, K_NO_WAIT);
-}
-
 // TODO: use timing from IMU to get actual delay in tracking
 // TODO: queue packets directly for HID, or maintain separate loop while connected by USB
 
@@ -244,7 +229,7 @@ void data_buffer_reset()
 
 // runtime is in microseconds (overkill), sleeptime is in milliseconds (overkill but less)
 
-bool protocol_v2_process_packet(uint8_t data, uint8_t length)
+bool protocol_v2_process_packet(uint8_t *data, uint8_t length)
 {
     LOG_ERR("Not implemented");
     return false;
@@ -429,12 +414,6 @@ bool connection_write_packet_7() // button and sleep time
     }
     motion_acked = false;
     return data_buffer_write(data, sizeof(data));
-}
-
-void connection_motion_ack(uint8_t packet_sequence)
-{
-    motion_acked = true;
-    // TODO Check if this sequence is from motion
 }
 
 bool protocol_v2_queue_packet()

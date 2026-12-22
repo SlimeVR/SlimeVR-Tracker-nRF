@@ -1,6 +1,7 @@
 #include "interface.h"
 #include "connection.h"
 #include "protocolv3.h"
+#include "build_defines.h"
 
 #include <zephyr/logging/log.h>
 
@@ -8,7 +9,7 @@ LOG_MODULE_REGISTER(connection_interface, LOG_LEVEL_INF);
 
 static const connection_interface *current_protocol = NULL;
 
-bool negociate_protocol(uint8_t data, uint8_t length)
+bool negociate_protocol(uint8_t *data, uint8_t length)
 {
     if (length < sizeof(packet_hello_t))
     {
@@ -17,16 +18,20 @@ bool negociate_protocol(uint8_t data, uint8_t length)
     }
     LOG_WRN("Received Hello tracker!");
     packet_hello_t *packet = (packet_hello_t *)data;
+
+    // Need to forward the connection packet since the interface isn't registered yet
     return connection_interface_register_connection(packet->protocol_version);
 }
 
 bool connection_interface_register_connection(enum esb_prtocol_version_t protocol_version)
 {
-    LOG_WRN("REgistering conneciton");
-    switch (protocol_version)
+    LOG_WRN("Registering connection, protocol version: %d", protocol_version);
+    enum esb_prtocol_version_t negociated_protocol_version = MIN(ESB_TRACKER_PROTOCOL, protocol_version);
+    switch (negociated_protocol_version)
     {
     case P_VERSION_LEGACY:
         LOG_ERR("Unsupported protocol");
+        return false;
         break;
     case P_VERSION_LEGACY_2:
         current_protocol = &protocol_v2_interface;
@@ -71,7 +76,7 @@ void receive_server_data(void)
         current_protocol->receive_server_data();
 }
 
-bool process_packet(uint8_t data, uint8_t length)
+bool process_packet(uint8_t *data, uint8_t length)
 {
     if (current_protocol)
         return current_protocol->process_packet(data, length);
@@ -129,5 +134,6 @@ void set_shutdown(void)
 bool queue_packet(void)
 {
     if (current_protocol)
-        current_protocol->queue_packet();
+        return current_protocol->queue_packet();
+    return false;
 }
