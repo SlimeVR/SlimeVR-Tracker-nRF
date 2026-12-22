@@ -123,7 +123,7 @@ typedef struct sensor_imu
 
 typedef struct
 {
-
+    int sensor_id;
     sensor_imu_t *sensor_imu;
     sensor_mag_t *sensor_mag;
     sensor_fusion_t *sensor_fusion;

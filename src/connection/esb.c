@@ -23,6 +23,7 @@
 #include "globals.h"
 #include "system/system.h"
 #include "connection.h"
+#include "protocolv3.h"
 #include "nettests.h"
 
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
@@ -36,6 +37,7 @@
 #include "util.h"
 #include "system/clocks.h"
 #include "pairing.h"
+#include "events.h"
 
 #define ALLOW_RETRANSMIT true
 #define TX_ERROR_THRESHOLD 100
@@ -222,6 +224,7 @@ void event_handler(struct esb_evt const *event)
 						{
 							connection_set_id(tracker_id);
 							esb_set_tracker_state(CONNECTED);
+							post_event(CONNECTED_TO_DONGLE);
 						}
 						else
 						{
@@ -281,13 +284,10 @@ void event_handler(struct esb_evt const *event)
 					LOG_WRN("Unknown control packet %d received", rx_payload.data[2]);
 				}
 			}
+
 			else if (rx_payload.pipe == 1 && packet_id > 7)
 			{
-				connection_packet_received(rx_payload.data, rx_payload.length);
-			}
-			else if (rx_payload.pipe == 1 && packet_id > 7)
-			{
-				connection_packet_received(rx_payload.data, rx_payload.length);
+				protocolv3_connection_packet_received(rx_payload.data, rx_payload.length);
 			}
 			last_received_packet = k_uptime_get();
 			connection_motion_ack(packet_number);

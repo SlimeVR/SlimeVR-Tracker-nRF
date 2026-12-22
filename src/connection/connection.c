@@ -427,85 +427,85 @@ void connection_motion_ack(uint8_t packet_sequence)
 	// TODO Check if this sequence is from motion
 }
 
-void connection_led_control(uint8_t *data, uint8_t length)
-{
-	if (length < sizeof(packet_led_control_t))
-	{
-		LOG_WRN("LED control packet is too short: %d", length);
-		return;
-	}
-	packet_led_control_t *packet = (packet_led_control_t *)data;
-	led_override(packet->pattern, packet->r, packet->g, packet->b, packet->brightness, packet->timeout);
-}
+// void connection_led_control(uint8_t *data, uint8_t length)
+// {
+// 	if (length < sizeof(packet_led_control_t))
+// 	{
+// 		LOG_WRN("LED control packet is too short: %d", length);
+// 		return;
+// 	}
+// 	packet_led_control_t *packet = (packet_led_control_t *)data;
+// 	led_override(packet->pattern, packet->r, packet->g, packet->b, packet->brightness, packet->timeout);
+// }
 
-static void send_device_info()
-{
-	packet_device_info_t device_info = {
-		.packet_id = ESB_PACKET_DEVICE_INFO,
-		.tracker_id = tracker_id,
-		.hwid = *((uint64_t *)NRF_FICR->DEVICEADDR) & 0xFFFFFFFFFFFF,
-		.protocol_version = ESB_TRACKER_PROTOCOL,
-		.board_id = FW_BOARD,
-		.mcu_id = FW_MCU,
-		.board_revision = 0,
-		.device_type = DEVICE_TYPE,
-		.fw_build_date = ((BUILD_YEAR - 2020) & 127) << 9 | (BUILD_MONTH & 15) << 5 | (BUILD_DAY & 31),
-		.fw_major = FW_VERSION_MAJOR & 255,
-		.fw_minor = FW_VERSION_MINOR & 255,
-		.fw_patch = FW_VERSION_PATCH,
-		.sensors_number = SENSORS_NUMBER};
+// static void send_device_info()
+// {
+// 	packet_device_info_t device_info = {
+// 		.packet_id = ESB_PACKET_DEVICE_INFO,
+// 		.tracker_id = tracker_id,
+// 		.hwid = *((uint64_t *)NRF_FICR->DEVICEADDR) & 0xFFFFFFFFFFFF,
+// 		.protocol_version = ESB_TRACKER_PROTOCOL,
+// 		.board_id = FW_BOARD,
+// 		.mcu_id = FW_MCU,
+// 		.board_revision = 0,
+// 		.device_type = DEVICE_TYPE,
+// 		.fw_build_date = ((BUILD_YEAR - 2020) & 127) << 9 | (BUILD_MONTH & 15) << 5 | (BUILD_DAY & 31),
+// 		.fw_major = FW_VERSION_MAJOR & 255,
+// 		.fw_minor = FW_VERSION_MINOR & 255,
+// 		.fw_patch = FW_VERSION_PATCH,
+// 		.sensors_number = SENSORS_NUMBER};
 
-	connection_queue_packet((uint8_t *)&device_info, sizeof(device_info));
-}
+// 	connection_queue_packet((uint8_t *)&device_info, sizeof(device_info));
+// }
 
-static void send_sensor_info()
-{
-	packet_sensor_info_t sensor_info = {
-		.packet_id = ESB_PACKET_SENSOR_INFO,
-		.tracker_id = tracker_id,
-		.sensor_id = 0,
-		.imu_id = imu_id,
-		.mag_id = mag_id,
-		.sensor_state = tracker_svr_status, // TODO Better status
-		.def_body_position = sensor_position,
-		.target_tps = 100,
-		._reserved = 0};
-	connection_queue_packet((uint8_t *)&sensor_info, sizeof(sensor_info));
-}
+// static void send_sensor_info()
+// {
+// 	packet_sensor_info_t sensor_info = {
+// 		.packet_id = ESB_PACKET_SENSOR_INFO,
+// 		.tracker_id = tracker_id,
+// 		.sensor_id = 0,
+// 		.imu_id = imu_id,
+// 		.mag_id = mag_id,
+// 		.sensor_state = tracker_svr_status, // TODO Better status
+// 		.def_body_position = sensor_position,
+// 		.target_tps = 100,
+// 		._reserved = 0};
+// 	connection_queue_packet((uint8_t *)&sensor_info, sizeof(sensor_info));
+// }
 
-void connection_hello(uint8_t *data, uint8_t length)
-{
-	if (length < sizeof(packet_hello_t))
-	{
-		LOG_WRN("Hello packet is too short: %d", length);
-		return;
-	}
-	packet_hello_t *packet = (packet_hello_t *)data;
-	server_protocol = packet->protocol_version;
-	LOG_INF("Hello from server!");
-	send_device_info();
-	send_sensor_info();
-	// TODO Send device state too
-}
+// void connection_hello(uint8_t *data, uint8_t length)
+// {
+// 	if (length < sizeof(packet_hello_t))
+// 	{
+// 		LOG_WRN("Hello packet is too short: %d", length);
+// 		return;
+// 	}
+// 	packet_hello_t *packet = (packet_hello_t *)data;
+// 	server_protocol = packet->protocol_version;
+// 	LOG_INF("Hello from server!");
+// 	send_device_info();
+// 	send_sensor_info();
+// 	// TODO Send device state too
+// }
 
-void connection_packet_received(uint8_t *data, uint8_t length)
-{
-	if (tracker_id != data[2])
-	{
-		LOG_WRN("Received packet for wrong tracker id: %d != %d", data[2], tracker_id);
-		return;
-	}
-	// TODO Check sequence for packet loss statistics
-	switch (data[1])
-	{
-	case ESB_PACKET_LED_CONTROL:
-		connection_led_control(data, length);
-		break;
-	case ESB_PACKET_HELLO:
-		connection_hello(data, length);
-		break;
-	}
-}
+// void connection_packet_received(uint8_t *data, uint8_t length)
+// {
+// 	if (tracker_id != data[2])
+// 	{
+// 		LOG_WRN("Received packet for wrong tracker id: %d != %d", data[2], tracker_id);
+// 		return;
+// 	}
+// 	// TODO Check sequence for packet loss statistics
+// 	switch (data[1])
+// 	{
+// 	case ESB_PACKET_LED_CONTROL:
+// 		connection_led_control(data, length);
+// 		break;
+// 	case ESB_PACKET_HELLO:
+// 		connection_hello(data, length);
+// 		break;
+// 	}
+// }
 
 // TODO: use timing from IMU to get actual delay in tracking
 // TODO: queue packets directly for HID, or maintain separate loop while connected by USB

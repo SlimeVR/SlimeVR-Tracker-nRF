@@ -22,10 +22,10 @@
 */
 #include "globals.h"
 #include "system/system.h"
-//#include "timer.h"
+// #include "timer.h"
 #include "connection/pairing.h"
 #include "sensor/sensor.h"
-
+#include "events.h"
 #include <zephyr/sys/reboot.h>
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
@@ -39,6 +39,8 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
 int main(void)
 {
+	// TODO: Find a better place to put this
+	init_events();
 #ifdef NRF_RESET
 	bool reset_pin_reset = NRF_RESET->RESETREAS & RESET_RESETREAS_RESETPIN_Msk;
 	NRF_RESET->RESETREAS = NRF_RESET->RESETREAS; // Clear RESETREAS
@@ -112,7 +114,7 @@ int main(void)
 	}
 	reboot_counter_write(100);
 	if (!reset_pin_reset && reset_mode == 0) // Only need to check once, if the button is pressed again an interrupt is triggered from before
-		reset_mode = -1; // Cancel reset_mode (shutdown)
+		reset_mode = -1;					 // Cancel reset_mode (shutdown)
 
 	if (CONFIG_0_SETTINGS_READ(CONFIG_0_USER_SHUTDOWN))
 	{

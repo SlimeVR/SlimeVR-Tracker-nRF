@@ -3,6 +3,7 @@
 #include "util.h"
 #include "connection/connection.h"
 #include "calibration.h"
+#include "connection/protocolv3.h"
 
 #include <math.h>
 #include <hal/nrf_gpio.h>
@@ -12,6 +13,7 @@
 
 #include "sensor.h"
 #include "sensor_read.h"
+#include "events.h"
 
 LOG_MODULE_REGISTER(sensor_event, LOG_LEVEL_INF);
 
@@ -149,7 +151,7 @@ static void sensor_update_sensor_state(sensor_dev_t *sensor_dev)
         int64_t last_data_delta = k_uptime_get() - sensor_dev->last_data_time;
         if (sensor_dev->sensor_mode < SENSOR_SENSOR_MODE_LOW_POWER && last_data_delta > CONFIG_3_SETTINGS_READ(CONFIG_3_SENSOR_LP_TIMEOUT)) // No motion in lp timeout
         {
-            LOG_INF("No motion from sensors in %dms", CONFIG_3_SETTINGS_READ(CONFIG_3_SENSOR_LP_TIMEOUT));
+            LOG_DBG("No motion from sensors in %dms", CONFIG_3_SETTINGS_READ(CONFIG_3_SENSOR_LP_TIMEOUT));
             sensor_dev->sensor_mode = SENSOR_SENSOR_MODE_LOW_POWER;
         }
         int64_t imu_timeout = CLAMP(sensor_dev->last_data_time - sensor_dev->last_suspend_attempt_time, CONFIG_3_SETTINGS_READ(CONFIG_3_IMU_TIMEOUT_RAMP_MIN), CONFIG_3_SETTINGS_READ(CONFIG_3_IMU_TIMEOUT_RAMP_MAX)); // Ramp timeout from last_data_time
@@ -164,7 +166,7 @@ static void sensor_update_sensor_state(sensor_dev_t *sensor_dev)
             }
             if (sensor_dev->sensor_timeout == SENSOR_SENSOR_TIMEOUT_ACTIVITY && last_data_delta > CONFIG_3_SETTINGS_READ(CONFIG_3_ACTIVE_TIMEOUT_DELAY))
             {
-                LOG_INF("No motion from sensors in %dm", CONFIG_3_SETTINGS_READ(CONFIG_3_ACTIVE_TIMEOUT_DELAY) / 60000);
+                LOG_DBG("No motion from sensors in %dm", CONFIG_3_SETTINGS_READ(CONFIG_3_ACTIVE_TIMEOUT_DELAY) / 60000);
                 // Queue power state request, it is possible for the request to be overridden so the thread may continue unaware
                 if (CONFIG_2_SETTINGS_READ(CONFIG_2_ACTIVE_TIMEOUT_MODE) == 0 && CONFIG_0_SETTINGS_READ(CONFIG_0_USE_IMU_WAKE_UP))
                     sys_request_WOM(true, false);
@@ -176,7 +178,7 @@ static void sensor_update_sensor_state(sensor_dev_t *sensor_dev)
         }
         if (CONFIG_1_SETTINGS_READ(CONFIG_1_USE_IMU_TIMEOUT) && CONFIG_0_SETTINGS_READ(CONFIG_0_USE_IMU_WAKE_UP) && sensor_dev->sensor_timeout == SENSOR_SENSOR_TIMEOUT_IMU && last_data_delta > imu_timeout) // No motion in ramp time
         {
-            LOG_INF("No motion from sensors in %llds", imu_timeout / 1000);
+            LOG_DBG("No motion from sensors in %llds", imu_timeout / 1000);
             // Queue power state request
             sys_request_WOM(false, false);
             sensor_dev->sensor_timeout = SENSOR_SENSOR_TIMEOUT_IMU_ELAPSED; // only try to suspend once
@@ -400,7 +402,7 @@ void initialize_sensor_defaults(sensor_dev_t *sensor_dev)
 int sensor_init(sensor_dev_t *sensor_dev)
 {
     int err;
-    LOG_INF("Sensor init, shutdown first");
+    LOG_DBG("Sensor init, shutdown first");
     // TODO : Do not reset sensor if we just WOM'ed
     // TODO: on any errors set main_ok false and skip (make functions return nonzero)
     if (sensor_dev->mag_available) // shutdown magnetometer first (in case of passthrough)
@@ -461,12 +463,12 @@ int sensor_init(sensor_dev_t *sensor_dev)
 #if SENSOR_MAG_SPI_EXISTS
         LOG_INF("Requested SPI frequency: %.2fMHz", (double)sensor_dev->sensor_mag_spi_dev.config.frequency / 1000000.0);
 #endif
-        LOG_INF("Magnetometer initial rate: %.2fHz", 1.0 / (double)sensor_dev->mag_actual_time);
+        LOG_DBG("Magnetometer initial rate: %.2fHz", 1.0 / (double)sensor_dev->mag_actual_time);
         if (err < 0)
             return err;
         // 0-1ms to setup mmc
     }
-    LOG_INF("Initialized sensors");
+    LOG_DBG("Initialized sensors");
 
     // get fusion from config
     sensor_dev->fusion_id = CLAMP(CONFIG_2_SETTINGS_READ(CONFIG_2_SENSOR_FUSION), 0, FUSION_COUNT - 1);
@@ -490,7 +492,7 @@ int sensor_init(sensor_dev_t *sensor_dev)
     sensor_calibration_update_sensor_ids(sensor_dev->sensor_imu_id);
     if (sensor_dev->sensor_imu == &sensor_imu_bmi270) // bmi270 specific
     {
-        LOG_INF("Applying gyroscope gain");
+        LOG_DBG("Applying gyroscope gain");
         bmi_gain_apply(sensor_calibration_get_sensor_data());
     }
 
@@ -559,23 +561,22 @@ static int sensor_scan()
         err = sensor_scan_imu_spi(&sensor_imu_spi_devs[i].spec, &sensor_imu_dev_reg);
         if (err >= 0)
         {
-            LOG_INF("Sensor ID: %d", imu_ids[i]);
+            LOG_DBG("Sensor ID: %d", imu_ids[i]);
             // sensor_interface_register_sensor_imu_spi(&sensor_imu_spi_devs[i]);
             if (err >= (int)ARRAY_SIZE(dev_imu_names))
                 LOG_WRN("Found unknown device");
             else if (err < 0)
                 LOG_ERR("No IMU detected");
             else
-                LOG_INF("Found %s", dev_imu_names[err]);
+                LOG_DBG("Found %s", dev_imu_names[err]);
             imu_ids[i] = err;
             connected_sensors[i].sensor_imu = sensor_imus[imu_ids[i]];
-            LOG_INF("Imu ID: %d, Count %d", imu_ids[i], i);
+            LOG_DBG("Imu ID: %d, Count %d", imu_ids[i], i);
             ++detected_imus;
         }
         else
         {
             LOG_WRN("Imu %d not detected or incompatible!", i);
-            continue;
         }
         // TODO: Finish mag implementation
         int mag_id = -1;
@@ -583,7 +584,7 @@ static int sensor_scan()
         connection_update_sensor_ids(imu_id, mag_id);
         connected_sensors[i].sensor_imu_id = imu_ids[i];
         connected_sensors[i].sensor_mag_id = mag_id;
-
+        connected_sensors[i].sensor_id = i;
         connected_sensors[i].sensor_init = true;
         set_status(SYS_STATUS_SENSOR_ERROR, false);
     }
@@ -910,6 +911,16 @@ static void sensor_thread(void)
             LOG_INF("Reading Mags");
             read_mags();
             break;
+        }
+        int events = wait_event(CONNECTED_TO_DONGLE, false, K_FOREVER);
+        if (events & CONNECTED_TO_DONGLE)
+        {
+            LOG_INF("Sending Sensor info");
+
+            for (int i = 0; i < 16; i++)
+            {
+                protocolv3_sensor_info(connected_sensors[i]);
+            }
         }
     }
 }
