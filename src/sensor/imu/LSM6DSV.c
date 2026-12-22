@@ -31,6 +31,9 @@ uint8_t last_gyro_odr = 0xff;
 
 static float freq_scale = 1; // ODR is scaled by INTERNAL_FREQ_FINE
 
+static const sensor_mag_t *ext_mag = NULL; // set when the sensor hub reads the magnetometer continuously
+#define EXT_MAG_TAG (0x0E << 3) // same tag the FIFO uses for sensor hub slave 0 data
+
 LOG_MODULE_REGISTER(LSM6DSV, LOG_LEVEL_DBG);
 
 int lsm_init(float clock_rate, float accel_time, float gyro_time, float *accel_actual_time, float *gyro_actual_time)
@@ -192,6 +195,18 @@ uint16_t lsm_data_read(uint8_t *data, uint16_t len)
 	}
 
 	err |= ssi_burst_read_interval(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FIFO_DATA_OUT_TAG, data, count * PACKET_SIZE, PACKET_SIZE);
+
+	if (ext_mag && count > 0 && count < limit) // only together with IMU data, so the caller still notices when the FIFO stops
+	{
+		// sensor hub keeps the latest magnetometer burst in SENSOR_HUB_x, add it as an extra entry (unchanged data is dropped by the caller)
+		uint8_t *entry = &data[count * PACKET_SIZE];
+		entry[0] = EXT_MAG_TAG;
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
+		err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SENSOR_HUB_1 + ext_mag->ext_dummy_bytes, &entry[1], ext_mag->ext_burst);
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
+		count++;
+	}
+
 	if (err)
 		LOG_ERR("Communication error");
 
@@ -218,6 +233,13 @@ sensor_data_attrs_t lsm_data_process(uint16_t index, uint8_t *data, float a[3], 
 
 		}
 		return DATA_VALID_GYRO;
+	case EXT_MAG_TAG >> 3: // magnetometer data from sensor hub
+		if (ext_mag)
+		{
+			ext_mag->mag_process(&data[index + 1], m);
+			return DATA_VALID_MAG | DATA_OUTSIDE_FIFO;
+		}
+		return DATA_OUTSIDE_FIFO;
 	default:
 	}
 	// TODO: need to skip invalid data
@@ -356,6 +378,27 @@ static int lsm_shub_timeout_ms(void)
 	return CLAMP(2 * period + 2, 5, 150); // two periods covers a missed data-ready
 }
 
+// Stop a continuous sensor hub read. MASTER_ON off lets the transaction in progress finish, no RST_MASTER_REGS
+// needed. SW_RESET does not stop the sensor hub on its own.
+static int lsm_shub_stop(void)
+{
+	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x00); // MASTER_ON off
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
+	k_msleep(2); // a 7 byte read takes ~1ms
+	uint8_t status;
+	err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER_MAINPAGE, &status); // clear SENS_HUB_ENDOP, or the next one-shot read would not wait
+	return err;
+}
+
+// One-shot transactions use slave 0 as well, so they end continuous mode (the magnetometer is shut down this way)
+static void lsm_shub_claim(void)
+{
+	if (ext_mag)
+		lsm_shub_stop();
+	ext_mag = NULL;
+}
+
 int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 {
 	if (num_bytes != 2)
@@ -363,6 +406,7 @@ int lsm_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 		LOG_ERR("Unsupported write");
 		return -1;
 	}
+	lsm_shub_claim();
 	int wait_ms = lsm_shub_timeout_ms();
 	int err = 0;
 	uint8_t status = 0;
@@ -402,6 +446,7 @@ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_
 		LOG_ERR("Unsupported write_read");
 		return -1;
 	}
+	lsm_shub_claim();
 	int wait_ms = lsm_shub_timeout_ms();
 	// Configure transaction and begin one-shot (AN5922, page 79, One-shot read routine)
 	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
@@ -442,9 +487,62 @@ int lsm_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_
 	return err;
 }
 
+// Log the raw sensor hub state, to tell a hub that does not run from a magnetometer that does not answer
+static void lsm_shub_dump(void)
+{
+	uint8_t hub[6] = {0};
+	uint8_t cfg[4] = {0}; // MASTER_CONFIG, SLV0_ADD, SLV0_SUBADD, SLV0_CONFIG
+	uint8_t status = 0;
+	uint8_t ctrl1 = 0;
+	int err = ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_CTRL1, &ctrl1);
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
+	err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_STATUS_MASTER, &status);
+	err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, cfg, 4);
+	err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SENSOR_HUB_1, hub, 6);
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
+	LOG_WRN("Sensor hub: err %d, status %02X, master %02X, slv0 %02X %02X %02X, ctrl1 %02X", err, status, cfg[0], cfg[1], cfg[2], cfg[3], ctrl1);
+	LOG_WRN("Sensor hub data: %02X %02X %02X %02X %02X %02X", hub[0], hub[1], hub[2], hub[3], hub[4], hub[5]);
+}
+
+// The functions above are shared with other LSM sensors, continuous mode is only used for LSM6DSV
+static void lsm6dsv_shutdown(void)
+{
+	// always stop the sensor hub: after a reboot or reflash ext_mag is NULL but the IMU may still be reading continuously
+	if (lsm_shub_stop())
+		LOG_ERR("Communication error");
+	ext_mag = NULL;
+	lsm_shutdown();
+}
+
+static int lsm6dsv_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag_addr)
+{
+	if (ext_mag) // only happens if the sensor loop gives up on continuous mode, otherwise the IMU was shut down first
+		lsm_shub_dump();
+	int err = lsm_shub_stop(); // leave continuous mode (also needed if it was left running before a reboot)
+	ext_mag = NULL; // only autonomous mode will set this
+	if (mode != SENSOR_EXT_MODE_I2CM_AUTONOMOUS)
+		return err | lsm_ext_setup(mode, mag, mag_addr);
+
+	// let the sensor hub read the magnetometer continuously (triggered by accel data ready),
+	// so the sensor loop only reads SENSOR_HUB_x registers instead of waiting on one-shot transactions
+	const uint8_t total_bytes = mag->ext_burst + mag->ext_dummy_bytes;
+	if (mag->ext_burst == 0 || total_bytes > 7 || mag->ext_burst > PACKET_SIZE - 1)
+		return -1; // SLAVE0_NUMOP is 3 bits, and the data must fit one entry
+	uint8_t slv0[3] = {(mag_addr << 1) | 0x01, mag->ext_burst_reg, 0x40 | total_bytes}; // read, SHUB_ODR = 30Hz
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x40); // switch to sensor hub registers
+	err |= ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_SLV0_ADD, slv0, 3);
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_MASTER_CONFIG, 0x44); // WRITE_ONCE (needed to read with slave 0, does not limit reads), MASTER_ON, one slave
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, LSM6DSV_FUNC_CFG_ACCESS, 0x00); // switch to normal registers
+	if (err)
+		LOG_ERR("Communication error: %d", err);
+	else
+		ext_mag = mag;
+	return err;
+}
+
 const sensor_imu_t sensor_imu_lsm6dsv = {
 	*lsm_init,
-	*lsm_shutdown,
+	*lsm6dsv_shutdown,
 
 	*lsm_update_fs,
 	*lsm_update_odr,
@@ -458,7 +556,7 @@ const sensor_imu_t sensor_imu_lsm6dsv = {
 	*lsm_setup_DRDY,
 	*lsm_setup_WOM,
 
-	*lsm_ext_setup,
+	*lsm6dsv_ext_setup,
 };
 
 const sensor_ext_ssi_t sensor_ext_lsm6dsv = {

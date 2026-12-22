@@ -109,6 +109,8 @@ static bool main_suspended;
 static bool mag_available;
 static bool mag_enabled; // TODO: toggle from server
 static bool mag_manual;
+static int64_t mag_auto_silent_ms = 0; // time without new data while the IMU reads the magnetometer
+#define MAG_AUTO_TIMEOUT_MS 1500
 
 static int fusion_id = 0;
 static const sensor_fusion_t *sensor_fusion = &sensor_fusion_none;
@@ -720,6 +722,7 @@ int sensor_init(void)
 		if (sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_AUTONOMOUS, sensor_mag, sensor_mag_dev.addr & 0x7F) == 0) {
 			// switched to autonomous, no need to handle mag manually
 			mag_manual = false;
+			mag_auto_silent_ms = 0;
 		}
 #endif
 
@@ -736,6 +739,7 @@ int sensor_init(void)
 		else
 		{
 			LOG_INF("Magnetometer initial rate: %.2fHz", 1.0 / (double)mag_actual_time);
+			LOG_INF("Magnetometer read mode: %s", mag_manual ? "manual" : "autonomous");
 		}
 // 0-1ms to setup mmc
 	}
@@ -861,6 +865,16 @@ void sensor_loop(void)
 				last_temp_time = k_uptime_get();
 				connection_update_sensor_temp(temp);
 			}
+
+#if SENSOR_MAG_EXT_EXISTS
+			// The IMU should be reading the magnetometer but there is no new data, go back to manual reads instead of losing it
+			if (mag_available && mag_enabled && !mag_manual && mag_auto_silent_ms > MAG_AUTO_TIMEOUT_MS)
+			{
+				LOG_WRN("No magnetometer data from IMU, switching to manual reads");
+				sensor_imu->ext_setup(SENSOR_EXT_MODE_I2CM_PROXY, NULL, sensor_mag_dev.addr & 0x7F);
+				mag_manual = true;
+			}
+#endif
 
 			// Read IMU (FIFO)
 			uint16_t data_size = CONFIG_1_SETTINGS_READ(CONFIG_1_SENSOR_USE_LOW_POWER_2) ? 1900 : 1024; // Limit FIFO read to 2048 bytes (worst case is ICM 20 byte packet at 1000Hz and 100ms update time)
@@ -1021,8 +1035,12 @@ void sensor_loop(void)
 				total_processed_packets += processed_packets;
 #endif
 
+			static int64_t last_mag_check = 0;
+			mag_auto_silent_ms += MIN(k_uptime_get() - last_mag_check, 100); // limited, so time spent suspended is not counted
+			last_mag_check = k_uptime_get();
 			if (mag_read && memcmp(raw_m, last_m, sizeof(last_m))) // check data has changed from last acquisition
 			{
+				mag_auto_silent_ms = 0;
 #if DEBUG
 				total_mag_samples++;
 #endif
