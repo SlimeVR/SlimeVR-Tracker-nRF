@@ -42,6 +42,9 @@
 #if defined(CONFIG_BOARD_SLIMEVRMINI_P1_UF2) || defined(CONFIG_BOARD_SLIMEVRMINI_P2_UF2)
 // TODO: not matching anymore
 #define SENSOR_MAGNETOMETER_AXES_ALIGNMENT -mx, mz, -my
+#elif defined(CONFIG_BOARD_PROMICRO_UF2_NRF52840_STACKEDSPI)
+// QMC6309 on the MUMO stacked module, axes match the IMU
+#define SENSOR_MAGNETOMETER_AXES_ALIGNMENT mx, my, mz
 #endif
 
 #ifndef SENSOR_MAGNETOMETER_AXES_ALIGNMENT

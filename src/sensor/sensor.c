@@ -740,6 +740,7 @@ int sensor_init(void)
 		{
 			LOG_INF("Magnetometer initial rate: %.2fHz", 1.0 / (double)mag_actual_time);
 			LOG_INF("Magnetometer read mode: %s", mag_manual ? "manual" : "autonomous");
+			LOG_INF("Magnetometer axes: " STRINGIFY((SENSOR_MAGNETOMETER_AXES_ALIGNMENT)));
 		}
 // 0-1ms to setup mmc
 	}
