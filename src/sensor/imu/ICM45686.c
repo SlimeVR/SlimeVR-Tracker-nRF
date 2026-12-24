@@ -477,19 +477,24 @@ int icm45_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag
 			//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG4, (total_bytes > 6 ? 1 : 0)); // set FIFO_ES0_6B_9B
 			//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG3, 0x1f); // everything like on _init, with FIFO_ES0_EN=1
 
-			const float ext_intervals[] = {1.0f/3.125f, 1.0f/6.25f, 1.0f/12.5f, 1.0f/25, 1.0f/50, 1.0f/100, 1.0f/200, 1.0f/400};
-			const uint8_t ext_odr[] = {EXT_ODR_3_125Hz, EXT_ODR_6_25Hz, EXT_ODR_12_5Hz, EXT_ODR_25Hz, EXT_ODR_50Hz, EXT_ODR_100Hz, EXT_ODR_200Hz, EXT_ODR_400Hz};
+			const uint8_t ext_intervals[] = {1, 2, 4, 8, 16, 32, 64, 128, 0};
+			const uint8_t ext_odr[] = {EXT_ODR_400Hz, EXT_ODR_200Hz, EXT_ODR_100Hz, EXT_ODR_50Hz, EXT_ODR_25Hz, EXT_ODR_12_5Hz, EXT_ODR_6_25Hz, EXT_ODR_3_125Hz};
 
 			// select odr that is just higher or equal to mag odr, we might consider higher value
-			const float mag_odr = mag->get_odr();
-			size_t sel_odr;
+			const float mag_time = mag->get_odr();
+			size_t sel_odr = 0;
 
-			for (sel_odr = 0; sel_odr<sizeof(ext_intervals)/sizeof(ext_intervals[0]); sel_odr++)
+			int interval = mag_time * clock_scale * 400; // scale clock
+			for (int i = 1; i < ARRAY_SIZE(ext_intervals); i++)
 			{
-				if (ext_intervals[sel_odr] <= mag_odr) break;
+				if (ext_intervals[i] && interval >= ext_intervals[i])
+					continue;
+				sel_odr = odrs[i - 1];
+				break;
 			}
 
 			// this is apparently needed https://github.com/tdk-invn-oss/motion.arduino.ICM45686/blob/main/src/ICM45686.cpp#L859
+			// Automatically triggers eDMP operation on target ODR "Trigger I2CM by internal odr event"
 			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_INT_I2CM_SOURCE, INT_STATUS_I2CM_SMC_EXT_ODR_EN);
 
 			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_DMP_EXT_SEN_ODR_CFG, EXT_SENSOR_EN | (ext_odr[sel_odr] << EXT_ODR_OFFSET));
