@@ -136,20 +136,22 @@ void icm45_shutdown(void)
 	// err |= icm45_bank_write_byte(ICM45686_IPREG_BAR, ICM45686_IPREG_BAR_REG_60, 0x6D & ~0x05); // set internal pull down resistors for AP pins (pin 10, 7)
 	// err |= icm45_bank_write_byte(ICM45686_IPREG_BAR, ICM45686_IPREG_BAR_REG_61, 0xBB & ~0x10); // set internal pull down resistors for AP pins (pin 11)
 	// Wait to finish reset
-	uint8_t rst_state;
-	while(true) {
-		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_STATUS0, &rst_state);
-		if (err) {
-			LOG_ERR("Communication error when reading reset state");
-			break;
-		}
-		if((rst_state & 0x80) != 0x80) {
-			k_usleep(10);
-			LOG_DBG("IMU reset is pending (0x%02x), waiting...", rst_state);
-		} else {
-			break;
-		}
-	}
+	// TODO: seems like datasheet does not specify a time to reset... i would rather not wait here, because the rest of the system needs to shutdown too usually.
+	// TODO: maybe instead, you should wait on reset during a reinitialization. *especially* with a while loop, and there is no timeout!
+//	uint8_t rst_state;
+//	while(true) {
+//		err |= ssi_reg_read_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_STATUS0, &rst_state);
+//		if (err) {
+//			LOG_ERR("Communication error when reading reset state");
+//			break;
+//		}
+//		if((rst_state & 0x80) != 0x80) {
+//			k_usleep(10);
+//			LOG_DBG("IMU reset is pending (0x%02x), waiting...", rst_state);
+//		} else {
+//			break;
+//		}
+//	}
 	if (err)
 		LOG_ERR("Communication error");
 }
