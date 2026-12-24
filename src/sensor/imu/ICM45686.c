@@ -28,8 +28,8 @@ static float clock_scale = 1; // ODR is scaled by clock_rate/clock_reference
 static float fifo_multiplier_factor = FIFO_MULT;
 static float fifo_multiplier = 0;
 static uint8_t ext_mode = SENSOR_EXT_MODE_OFF;
-static uint8_t ext_addr = 0;
-static uint8_t ext_reg = 0;
+static uint8_t ext_addr = 0x00; // reset value
+static uint8_t ext_reg = 0x00;
 static const sensor_mag_t *ext_mag = NULL;
 
 LOG_MODULE_REGISTER(ICM45686, LOG_LEVEL_DBG);
@@ -51,6 +51,7 @@ int icm45_bank_write(const uint8_t bank, const uint8_t reg, const uint8_t *buf, 
 	k_busy_wait(4);
 
 	// From datasheet: Burst-write and burst-read operations are not supported when accessing IREGs from the host
+	// instead, wait 4us before next byte
 	// From datasheet: After the contents from the IREG_DATA register is written to the selected register, the internal 16-bit address is auto-incremented.
 	for (uint32_t i = 1; i < num_bytes; i++)
 	{
@@ -127,6 +128,10 @@ void icm45_shutdown(void)
 {
 	last_accel_odr = 0xff; // reset last odr
 	last_gyro_odr = 0xff; // reset last odr
+	ext_mode = SENSOR_EXT_MODE_OFF; // clear ext
+	ext_mag = NULL;
+	ext_addr = 0x00;
+	ext_reg = 0x00;
 	int err = ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_REG_MISC2, 0x02);
 	// err |= icm45_bank_write_byte(ICM45686_IPREG_BAR, ICM45686_IPREG_BAR_REG_60, 0x6D & ~0x05); // set internal pull down resistors for AP pins (pin 10, 7)
 	// err |= icm45_bank_write_byte(ICM45686_IPREG_BAR, ICM45686_IPREG_BAR_REG_61, 0xBB & ~0x10); // set internal pull down resistors for AP pins (pin 11)
