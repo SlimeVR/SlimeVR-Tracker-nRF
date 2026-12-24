@@ -118,8 +118,6 @@ int icm45_init(float clock_rate, float accel_time, float gyro_time, float *accel
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG0, 0x80 | 0b000111); // set FIFO stop-on-full mode, set FIFO depth to 2K bytes (see AN-000364)
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG3, 0x0F); // begin FIFO stream, hires, a+g
 
-	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG2, INT1_MODE); // latch mode, push pull
-
 	if (err)
 		LOG_ERR("Communication error");
 	return (err < 0 ? err : 0);
@@ -298,6 +296,8 @@ uint8_t icm45_setup_DRDY(uint16_t threshold)
 	buf[0] = threshold & 0xFF;
 	buf[1] = threshold >> 8;
 	int err = ssi_burst_write(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG1_0, buf, 2);
+	// TODO: why latch??? why push pull?????
+	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG2, INT1_MODE); // latch mode, push pull
 	err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG0, 0x02); // FIFO threshold interrupt
 	if (err)
 		LOG_ERR("Communication error");
@@ -506,6 +506,8 @@ uint16_t icm45_data_read(uint8_t *data, uint16_t len)
 	int err = 0;
 	uint16_t total = 0;
 
+	// clear latched interrupt
+	// TODO: why did we latch interrupt
 	uint8_t int1_status[2] = {0};
 	err = ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_STATUS0, int1_status, 2);
 
