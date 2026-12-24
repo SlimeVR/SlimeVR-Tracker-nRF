@@ -333,21 +333,24 @@ uint8_t icm45_setup_WOM(void) // TODO: check if working
 	return NRF_GPIO_PIN_PULLUP << 4 | NRF_GPIO_PIN_SENSE_LOW; // active low
 }
 
-int icm45_ext_addr_set(const uint8_t addr, const uint8_t reg) {
+int icm45_ext_addr_set(const uint8_t addr, const uint8_t reg)
+{
 	int err = 0;
-	if (ext_addr != addr) { // aux address changed, rewrite both address and register
+	if (ext_addr != addr) // aux address changed, rewrite both address and register
+	{
 		uint8_t dev_profile_data[2] = {reg, addr};
 		err = icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_DEV_PROFILE_0, dev_profile_data, sizeof(dev_profile_data));
-		if (!err) {
+		if (!err)
+		{
 			ext_addr = addr;
 			ext_reg = reg;
 		}
 	}
-	else if (ext_reg != reg) { // only register changed, aux address remains
+	else if (ext_reg != reg) // only register changed, aux address remains
+	{
 		err = icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_DEV_PROFILE_0, reg);
-		if (!err) {
+		if (!err)
 			ext_reg = reg;
-		}
 	}
 
 	return err;
@@ -355,9 +358,8 @@ int icm45_ext_addr_set(const uint8_t addr, const uint8_t reg) {
 
 int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 {
-	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY) {
+	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY)
 		LOG_ERR("Sensor not in correct mode to perform ext write: %d", ext_mode);
-	}
 
 	if (num_bytes > 6)
 	{
@@ -367,7 +369,7 @@ int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 
 	int err = icm45_ext_addr_set(addr, ext_reg);
 
-	err |= icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_I2CM_WR_DATA_0, buf, num_bytes); // TODO: Burst write not supported?
+	err |= icm45_bank_write(ICM45686_IPREG_TOP1, ICM45686_I2CM_WR_DATA_0, buf, num_bytes);
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x80 + num_bytes); // Last transaction, channel 0, write num_bytes bytes
 	err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x01); // No restarts, fast mode, start transaction
 
@@ -387,24 +389,23 @@ int icm45_ext_write(const uint8_t addr, const uint8_t *buf, uint32_t num_bytes)
 	uint8_t dev_status;
 	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_EXT_DEV_STATUS, &dev_status);
 
-	if (dev_status & 0x01) {
-		// Maybe log the nack?
+	// Maybe log the nack?
+	if (dev_status & 0x01)
 		return -1;
-	}
 
 	return err;
 }
 
-int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_write, uint8_t *read_buf, size_t num_read) {
+int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t num_write, uint8_t *read_buf, size_t num_read)
+{
 	if (num_write != 1 || num_read < 1 || num_read > 15)
 	{
 		LOG_ERR("Unsupported write_read");
 		return -1;
 	}
 
-	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY) {
+	if (ext_mode != SENSOR_EXT_MODE_I2CM_PROXY)
 		LOG_ERR("Sensor not in correct mode to perform ext write read: %d", ext_mode);
-	}
 
 	int err = icm45_ext_addr_set(addr, write_buf[0]);
 
@@ -414,9 +415,7 @@ int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t nu
 	uint8_t last_status = 0;
 	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
 	while (last_status & 0x01) // I2CM busy
-	{
 		err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_STATUS, &last_status);
-	}
 
 	if (last_status != 0x02) // Not (just) "done"
 	{
@@ -427,10 +426,9 @@ int icm45_ext_write_read(const uint8_t addr, const uint8_t *write_buf, size_t nu
 	uint8_t dev_status;
 	err |= icm45_bank_read_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_EXT_DEV_STATUS, &dev_status);
 
-	if (dev_status & 0x01) {
-		// Maybe log the nack?
+	// Maybe log the nack?
+	if (dev_status & 0x01)
 		return -1;
-	}
 
 	err |= icm45_bank_read(ICM45686_IPREG_TOP1, ICM45686_I2CM_RD_DATA_0, read_buf, num_read);
 
@@ -441,74 +439,68 @@ int icm45_ext_setup(sensor_ext_mode_t mode, const sensor_mag_t *mag, uint8_t mag
 	int err = 0;
 	ext_mag = NULL; // only autonomous mode will set this
 
-	switch (mode) {
-		case SENSOR_EXT_MODE_OFF:
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x01); // override AUX1_ENABLE=0
+	switch (mode)
+	{
+	case SENSOR_EXT_MODE_OFF:
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x01); // override AUX1_ENABLE=0
+		break;
+	case SENSOR_EXT_MODE_I2C_PASSTHROUGH:
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x1B); // AUX1_ENABLE=1 AUX1_MODE=I2CM Bypass
+		break;
+	case SENSOR_EXT_MODE_I2CM_PROXY:
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x17); // AUX1_ENABLE=1 AUX1_MODE=I2CM
+		if (!err)
+			sensor_interface_ext_configure(&sensor_ext_icm45686);
+		break;
+	case SENSOR_EXT_MODE_I2CM_AUTONOMOUS:
+		ext_mag = mag;
+		const uint8_t total_bytes = mag->ext_burst + mag->ext_dummy_bytes;
+		if (total_bytes > 15)
+			return -1; // not supported (for now)
+
+		// we're going to do periodic burst read of length defined by mag starting from ext_burst_reg
+		// not asking IMU to put that data info FIFO, as we would lose hi-res mode
+
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x17); // AUX1_ENABLE=1 AUX1_MODE=I2CM
+		err |= icm45_ext_addr_set(mag_addr, mag->ext_burst_reg);
+		// prepare transaction that will be repeated periodically
+		err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x90 | total_bytes); // read operation with register address, ch 0, endflag_0=1
+		err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x40); // allow restarts, fast mode
+
+		// the following lines would put data in fifo, resulting in lost of hi-res mode. Also, fifo read function is not prepared for that
+		//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG4, (total_bytes > 6 ? 1 : 0)); // set FIFO_ES0_6B_9B
+		//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG3, 0x1f); // everything like on _init, with FIFO_ES0_EN=1
+
+		const uint8_t ext_intervals[] = {1, 2, 4, 8, 16, 32, 64, 128, 0};
+		const uint8_t ext_odr[] = {EXT_ODR_400Hz, EXT_ODR_200Hz, EXT_ODR_100Hz, EXT_ODR_50Hz, EXT_ODR_25Hz, EXT_ODR_12_5Hz, EXT_ODR_6_25Hz, EXT_ODR_3_125Hz};
+
+		// select odr that is just higher or equal to mag odr, we might consider higher value
+		const float mag_time = mag->get_odr();
+		size_t sel_odr = 0;
+
+		int interval = mag_time * clock_scale * 400; // scale clock
+		for (int i = 1; i < ARRAY_SIZE(ext_intervals); i++)
+		{
+			if (ext_intervals[i] && interval >= ext_intervals[i])
+				continue;
+			sel_odr = odrs[i - 1];
 			break;
+		}
 
-		case SENSOR_EXT_MODE_I2C_PASSTHROUGH:
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x1B); // AUX1_ENABLE=1 AUX1_MODE=I2CM Bypass
-			break;
+		// this is apparently needed https://github.com/tdk-invn-oss/motion.arduino.ICM45686/blob/main/src/ICM45686.cpp#L859
+		// Automatically triggers eDMP operation on target ODR "Trigger I2CM by internal odr event"
+		err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_INT_I2CM_SOURCE, INT_STATUS_I2CM_SMC_EXT_ODR_EN);
 
-		case SENSOR_EXT_MODE_I2CM_PROXY:
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x17); // AUX1_ENABLE=1 AUX1_MODE=I2CM
-			if (!err) {
-				sensor_interface_ext_configure(&sensor_ext_icm45686);
-			}
-			break;
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_DMP_EXT_SEN_ODR_CFG, EXT_SENSOR_EN | (ext_odr[sel_odr] << EXT_ODR_OFFSET));
+		err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG1, INT1_STATUS_I2CM_DONE);
 
-		case SENSOR_EXT_MODE_I2CM_AUTONOMOUS:
-			ext_mag = mag;
-			const uint8_t total_bytes = mag->ext_burst + mag->ext_dummy_bytes;
-			if (total_bytes > 15) {
-				return -1; // not supported (for now)
-			}
-
-			// we're going to do periodic burst read of length defined by mag starting from ext_burst_reg
-			// not asking IMU to put that data info FIFO, as we would lose hi-res mode
-
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_IOC_PAD_SCENARIO_AUX_OVRD, 0x17); // AUX1_ENABLE=1 AUX1_MODE=I2CM
-			err |= icm45_ext_addr_set(mag_addr, mag->ext_burst_reg);
-			// prepare transaction that will be repeated periodically
-			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_COMMAND_0, 0x90 | total_bytes); // read operation with register address, ch 0, endflag_0=1
-			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_I2CM_CONTROL, 0x40); // allow restarts, fast mode
-
-			// the following lines would put data in fifo, resulting in lost of hi-res mode. Also, fifo read function is not prepared for that
-			//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG4, (total_bytes > 6 ? 1 : 0)); // set FIFO_ES0_6B_9B
-			//err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_CONFIG3, 0x1f); // everything like on _init, with FIFO_ES0_EN=1
-
-			const uint8_t ext_intervals[] = {1, 2, 4, 8, 16, 32, 64, 128, 0};
-			const uint8_t ext_odr[] = {EXT_ODR_400Hz, EXT_ODR_200Hz, EXT_ODR_100Hz, EXT_ODR_50Hz, EXT_ODR_25Hz, EXT_ODR_12_5Hz, EXT_ODR_6_25Hz, EXT_ODR_3_125Hz};
-
-			// select odr that is just higher or equal to mag odr, we might consider higher value
-			const float mag_time = mag->get_odr();
-			size_t sel_odr = 0;
-
-			int interval = mag_time * clock_scale * 400; // scale clock
-			for (int i = 1; i < ARRAY_SIZE(ext_intervals); i++)
-			{
-				if (ext_intervals[i] && interval >= ext_intervals[i])
-					continue;
-				sel_odr = odrs[i - 1];
-				break;
-			}
-
-			// this is apparently needed https://github.com/tdk-invn-oss/motion.arduino.ICM45686/blob/main/src/ICM45686.cpp#L859
-			// Automatically triggers eDMP operation on target ODR "Trigger I2CM by internal odr event"
-			err |= icm45_bank_write_byte(ICM45686_IPREG_TOP1, ICM45686_INT_I2CM_SOURCE, INT_STATUS_I2CM_SMC_EXT_ODR_EN);
-
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_DMP_EXT_SEN_ODR_CFG, EXT_SENSOR_EN | (ext_odr[sel_odr] << EXT_ODR_OFFSET));
-			err |= ssi_reg_write_byte(SENSOR_INTERFACE_DEV_IMU, ICM45686_INT1_CONFIG1, INT1_STATUS_I2CM_DONE);
-
-			break;
+		break;
 	}
 
-	if (err) {
+	if (err)
 		LOG_ERR("Communication error: %d", err);
-	}
-	else {
+	else
 		ext_mode = mode;
-	}
 
 	return err;
 }
@@ -529,7 +521,8 @@ uint16_t icm45_data_read(uint8_t *data, uint16_t len)
 		if (int1_status[1] & INT1_STATUS_I2CM_DONE)
 		{
 			// i2c master finished transfer, that means we have data for mag
-			if (len >= PACKET_SIZE) {
+			if (len >= PACKET_SIZE)
+			{
 				data[0] = 0x70; // magic tag for mag entry
 				// put data as fifo entry
 				err |= icm45_bank_read(ICM45686_IPREG_TOP1, ICM45686_I2CM_RD_DATA_0 + ext_mag->ext_dummy_bytes, &data[1], ext_mag->ext_burst + ext_mag->ext_dummy_bytes);
@@ -538,13 +531,15 @@ uint16_t icm45_data_read(uint8_t *data, uint16_t len)
 				len -= PACKET_SIZE;
 				total++;
 			}
-			else {
+			else
+			{
 				LOG_WRN("Cannot read mag data, as buffer is too small: %d bytes", len);
 			}
 		}
 	}
 
-	if (int1_status[0] & INT1_STATUS_FIFO_THS) {
+	if (int1_status[0] & INT1_STATUS_FIFO_THS)
+	{
 		uint8_t rawCount[2] = {0};
 		err |= ssi_burst_read(SENSOR_INTERFACE_DEV_IMU, ICM45686_FIFO_COUNT_0, &rawCount[0], 2);
 		uint16_t packets  = (uint16_t)(rawCount[0] << 8 | rawCount[1]); // Turn the 16 bits into a unsigned 16-bit value
